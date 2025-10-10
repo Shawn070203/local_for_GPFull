@@ -1,0 +1,11 @@
+algorithm,num_trials,seed,success_rate
+uctpw,50,9,0.0
+Similarity_Vote_8threads,50,9,0.04
+Similarity_Vote_16threads,50,9,0.0
+Similarity_Merge_8threads,50,9,0.0
+Similarity_Merge_16threads,50,9,0.02
+uctpw,100,9,0.0
+Similarity_Vote_8threads,100,9,0.09
+Similarity_Vote_16threads,100,9,0.12
+Similarity_Merge_8threads,100,9,0.07
+Similarity_Merge_16threads,100,9,0.09

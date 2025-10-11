@@ -2,6 +2,8 @@ from rapport_domains.noisy_teleporter import create_mdp as create_mdp_noisy_tele
 from para_conti_algorithms.lunar_lander.lunar_lander import create_mdp as create_mdp_lunar, Lander_model, LunarLander
 from rapport_algorithms.markov.uct import UCTPW
 from rapport_models.markov.state import State
+from concurrent.futures import ProcessPoolExecutor, as_completed
+
 
 from abc import ABC, abstractmethod
 import numpy as np
@@ -415,19 +417,19 @@ class RP(ABC):
             enabled_actions = stats._enabled_actions
             for action in enabled_actions:   # action is a string
                 # I add 300 to the q_values to make sure they are all positive(lunar lander environment)
-                q_values.append(stats.get_Q_val(action)+300)
-                # q_values.append(stats.get_Q_val(action))
+                # q_values.append(stats.get_Q_val(action)+300)
+                q_values.append(stats.get_Q_val(action))
                 # action_values.append((action, stats.get_action_values(action)))
                 action_str = action
 
                 # For random teleporter env. Record data.
                 # value = stats.get_Q_val(action)
-                # r = float(action_str.split('_')[1])
-                # theta = float(action_str.split('_')[2])
-                # action = [float(r * np.cos(theta)), float(r * np.sin(theta))]
+                r = float(action_str.split('_')[1])
+                theta = float(action_str.split('_')[2])
+                action = [float(r * np.cos(theta)), float(r * np.sin(theta))]
 
                 # For lunar lander env.
-                action = [float(action_str.split('_')[1]), float(action_str.split('_')[2])]
+                # action = [float(action_str.split('_')[1]), float(action_str.split('_')[2])]
                 # Comment this line when recording multiple returns for an action.
                 # actions_xy.append(action)
                 # # recording multiple returns for an action.
@@ -446,7 +448,7 @@ class RP(ABC):
         X_train_scaled = scaler_X.fit_transform(X_train)
         y_train_scaled = scaler_y.fit_transform(y_train.reshape(-1, 1)).ravel()
         # print("y_train_scaled:", y_train_scaled)
-        kernel = ConstantKernel(0.5, constant_value_bounds=(1e-3, 1e7)) * RBF(length_scale=[4.0, 4.0]) #0.5, 2.0 2.0 for single; 0.5, 4.0 4.0 for multi
+        kernel = ConstantKernel(0.5, constant_value_bounds=(1e-3, 1e7)) * RBF(length_scale=[1.1, 1.1]) #0.5, 2.0 2.0 for single; 0.5, 4.0 4.0 for multi
         # kernel = ConstantKernel(1.0) * Matern(length_scale=[8.0, 8.0], nu=1.5) 
 
         gpr = GaussianProcessRegressor(kernel=kernel,alpha=0.1, optimizer=None)
@@ -461,9 +463,9 @@ class RP(ABC):
             # return -y_pred[0]
         x0 = np.zeros(X_train.shape[1])  
         # for random telepoter env.
-        # bounds_orig = [(-2, 4), (0, 4)]
+        bounds_orig = [(-2, 4), (0, 4)]
         # for lunar lander env.
-        bounds_orig = [(-1, 1), (-1, 1)]
+        # bounds_orig = [(-1, 1), (-1, 1)]
         bounds_scaled = []
         for i, (low, high) in enumerate(bounds_orig):
             mean = scaler_X.mean_[i]
@@ -489,9 +491,9 @@ class RP(ABC):
 
         action_x, action_y = float(x_opt[0]), float(x_opt[1])
         # For random teleporter env.
-        # magnitude = np.sqrt(action_x**2 + action_y**2)
-        # delta = np.arctan2(action_y, action_x)
-        # action_vector = np.array([magnitude, delta])
+        magnitude = np.sqrt(action_x**2 + action_y**2)
+        delta = np.arctan2(action_y, action_x)
+        action_vector = np.array([magnitude, delta])
         # For lunar lander env.
         # action_vector = np.array([action_x, action_y])   # Comment this line when using nearest legal action.
         # print(f"action_vector: {action_vector}")
@@ -511,7 +513,7 @@ class RP(ABC):
         pw_uct._mdp.set_rng(pw_uct._rng)
         # pw_uct._init_state(state=init_state, tree_level=0, parent_node=None, prev_action=None)
         pw_uct._mdp.set_initial_state(init_state)
-        policy = pw_uct.run(trials=120, t=100000, initial_tree_level=0)
+        policy = pw_uct.run(trials=60, t=100000, initial_tree_level=0)
         
         best_action = policy[0].get_action(init_state)
         root_stats = pw_uct._node_stats[(init_state, 0)][(None, None)]
@@ -643,7 +645,7 @@ class noisy_teleporter_RP(RP):
         total_steps = self._time - time
         # print(f"Total steps: {total_steps}")
         visualize_path(self._path, self._start[0], self._start[1], self._goal[0], self._goal[1], self._radius, get_position)
-        return total_steps
+        return total_steps, 1
 
 class lunar_lander_RP(RP):
     def __init__(
@@ -771,31 +773,43 @@ def visualize_path(trial_path, start_x, start_y, goal_x, goal_y, goal_size, get_
 def visualize_action_path(action_path):
     pass
 
+def run_single_trial(seed, algo):
+    # rp = lunar_lander_RP(seed=seed, algorithm=algo, jobs=4, num_runs=8, time=160, comb_algorithms_seed=algo)
+    rp = noisy_teleporter_RP((0, 0), (100, 100), seed=seed, algorithm=algo, jobs=4, num_runs=8, radius=25, max_action_dist=5, comb_algorithms_seed=algo)
+    # rp = pendulum_RP(seed=seed, algorithm=algo, jobs=4, num_runs=4, comb_algorithms_seed=algo)
+    result, at_goal = rp.run()
+    return result, at_goal
+
 if __name__ == "__main__":
     timestamp = datetime.now().strftime("%Y%m%d_%H%M")
     output_dir = "/root/rapport-master/para_conti_algorithms/results/compare_results/root_parallelization"  
     os.makedirs(output_dir, exist_ok=True) 
-    output_file = "trials_lunar_lander_f1600(6.24).csv"
+    output_file = "trials_random_teleporter(10.10).csv"
     results = []
     random.seed(17)
-    seeds = [random.randint(1, 100) for _ in range(1)]
-    algorithms = [7]
+    seeds = [random.randint(1, 100) for _ in range(20)]
+    algorithms = [2,7]
     for algo in algorithms:
         print(f"Algorithm: {algo}")
         results_list = []
         success_num = 0
-        for seed in seeds:
-            # rp = noisy_teleporter_RP((0, 0), (100, 100), seed=seed, algorithm=algo, jobs=8, num_runs=8, radius=25, max_action_dist=5, comb_algorithms_seed=algo)
-            # result = rp.run()
-            # if result < 100:
-            #     success_num += 1
-            # results_list.append(result)
-            rp = lunar_lander_RP(seed=seed, algorithm=algo, jobs=8, num_runs=8, time=160, comb_algorithms_seed=algo)
-            result, at_goal = rp.run()
-            if result < 160 and at_goal:
-                success_num += 1
-            results_list.append(result)
-
+        count = 0
+        # parallel running trials
+        with ProcessPoolExecutor(max_workers = 4) as executor:
+            futures = {executor.submit(run_single_trial, seed, algo): seed for seed in seeds}
+            for future in as_completed(futures):
+                seed = futures[future]
+                result, at_goal = future.result()
+                # For mountain car env.
+                # if result < 150:
+                #     success_num += 1
+                # For Random teleporter env.
+                if result < 100:
+                    success_num += 1
+                results_list.append(result)
+                count += 1
+                print(f"Running algorithm {algo} trial {count} with seed {seed}")
+        print(f"Total trials: {count}")
         print(f"Result: {results_list}\n")
         success_rate = success_num / len(seeds)
         print(f"Success rate: {success_rate}\n")
@@ -810,17 +824,23 @@ if __name__ == "__main__":
         elif algo == 5:
             algo = "Most Visited"
         elif algo == 6:
-            algo = "Gaussian Regression Best"
+            algo = "GP Best"
         elif algo == 7:
-            algo = "Gaussian Regression All"
+            algo = "GP Full"
+        elif algo == 8:
+            algo = "GP full CI"
+        elif algo == 9:
+            algo = "GP full EA"
+        elif algo == 10:
+            algo = "GP full CI EA"
         results.append({
-            "force": 1600,
-            # "r":25,
-            "trial": 120,
+            # "force": 1500,
+            "r":25,
+            "trial": 60,
             "algorithm": algo,
             "success_rate": success_rate,
             "results": results_list
         })
     df = pd.DataFrame(results)
-    # df.to_csv(output_file, mode='a', index=False, header=not pd.io.common.file_exists(output_file))
-    # print(f"Results saved to {output_file}")
+    df.to_csv(output_file, mode='a', index=False, header=not pd.io.common.file_exists(output_file))
+    print(f"Results saved to {output_file}")

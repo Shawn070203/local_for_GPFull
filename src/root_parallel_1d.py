@@ -827,15 +827,18 @@ class noisy_teleporter_RP(RP):
 
     def run(self):
         current_state = self.init_state
-        time = self._time
-        
-        while time > 0:
+        time_limit = self._time
+        # Record time usage for inference.
+        inference_time = 0.0
+        trial_start = time.perf_counter()
+        while time_limit > 0:
             at_goal = self._goal_prop.cond.check_cond_sat(None, current_state)
             at_dead_end = self._dead_end_prop.cond.check_cond_sat(None, current_state)
             if at_goal or at_dead_end:
                 self._path.append((current_state, (0, 0)))
                 break
-            best_action = self.choose_action(current_state)
+            best_action, inference_time_step = self.choose_action(current_state)
+            inference_time += inference_time_step
             self._path.append((current_state, best_action))
             current_state = self.move_state(best_action, current_state)
             # not adding limit to the actions.
@@ -844,10 +847,14 @@ class noisy_teleporter_RP(RP):
             current_state_y = current_state["y"]
             distance = ((current_state_x - self._goal[0])**2 + (current_state_y - self._goal[1])**2)**0.5
             if distance > (self._radius+20):
-                time -= 1
-        total_steps = self._time - time
+                time_limit -= 1
+        total_steps = self._time - time_limit
         # print(f"Total steps: {total_steps}")
-        visualize_path(self._path, self._start[0], self._start[1], self._goal[0], self._goal[1], self._radius, get_position)
+        # visualize_path(self._path, self._start[0], self._start[1], self._goal[0], self._goal[1], self._radius, get_position)
+        trial_end = time.perf_counter()
+        trial_time = trial_end - trial_start
+        print(f"Inference time: {inference_time:.2f} seconds")
+        print(f"Trial time: {trial_time:.2f} seconds\n")
         # add "at_goal" to make sure the format is the same.
         return total_steps, 1
 

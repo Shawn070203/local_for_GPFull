@@ -22,6 +22,8 @@ from sklearn.gaussian_process.kernels import RBF, ConstantKernel, WhiteKernel, M
 from sklearn.preprocessing import StandardScaler
 from scipy.optimize import minimize
 import ast
+import time
+
 
 class RP(ABC):
     """
@@ -507,13 +509,25 @@ class RP(ABC):
         # df.to_csv(filename, mode='a', header=write_header, index=False)
         return action_vector
 
+    def single_MCTS(self, best_actions, all_root_stats):
+        q_values = []
+        for i in range(len(best_actions)):
+            q_values.append(all_root_stats[i].get_Q_val(best_actions[i]))
+            # print(f"Q value: {all_root_stats[i].get_Q_val(best_actions[i])}")
+            # print(f"Action: {best_actions[i]}")
+        # Set best_index to 0 to always choose the first tree's best action which is the same as single thread.
+        best_index = 0
+        # print(f"best_index: {best_index}")
+        # print(f"best action: {best_actions[best_index]}")
+        return np.array([float(best_actions[best_index].split('_')[1]), float(best_actions[best_index].split('_')[2])])
+
     @staticmethod
     def instantiate_and_run(leaf_parallel_uct_args, init_state):
         pw_uct = UCTPW(**leaf_parallel_uct_args)
         pw_uct._mdp.set_rng(pw_uct._rng)
         # pw_uct._init_state(state=init_state, tree_level=0, parent_node=None, prev_action=None)
         pw_uct._mdp.set_initial_state(init_state)
-        policy = pw_uct.run(trials=60, t=100000, initial_tree_level=0)
+        policy = pw_uct.run(trials=15, t=100000, initial_tree_level=0)
         
         best_action = policy[0].get_action(init_state)
         root_stats = pw_uct._node_stats[(init_state, 0)][(None, None)]
@@ -536,11 +550,16 @@ class RP(ABC):
             4: self.average_merge,
             5: self.most_visited,
             6: self.gaussian_process_best,
-            7: self.gaussian_process_all
+            7: self.gaussian_process_all,
+            8: self.single_MCTS
         }
-        best_action = swich[self._algorithm](best_actions, all_root_stats)
-        return best_action
 
+        inference_start = time.perf_counter()
+        best_action = swich[self._algorithm](best_actions, all_root_stats)
+        inference_end = time.perf_counter()
+        inference_time = inference_end - inference_start
+
+        return best_action, inference_time
     @abstractmethod
     def create_uctpw_args_all(self):
         pass
@@ -624,15 +643,18 @@ class noisy_teleporter_RP(RP):
 
     def run(self):
         current_state = self.init_state
-        time = self._time
-        
-        while time > 0:
+        time_limit = self._time
+        # Record time usage for inference.
+        inference_time = 0.0
+        trial_start = time.perf_counter()
+        while time_limit > 0:
             at_goal = self._goal_prop.cond.check_cond_sat(None, current_state)
             at_dead_end = self._dead_end_prop.cond.check_cond_sat(None, current_state)
             if at_goal or at_dead_end:
                 self._path.append((current_state, (0, 0)))
                 break
-            best_action = self.choose_action(current_state)
+            best_action, inference_time_step = self.choose_action(current_state)
+            inference_time += inference_time_step
             self._path.append((current_state, best_action))
             current_state = self.move_state(best_action, current_state)
             # not adding limit to the actions.
@@ -640,11 +662,16 @@ class noisy_teleporter_RP(RP):
             current_state_x = current_state["x"]
             current_state_y = current_state["y"]
             distance = ((current_state_x - self._goal[0])**2 + (current_state_y - self._goal[1])**2)**0.5
-            if distance > (self._radius+5):
-                time -= 1
-        total_steps = self._time - time
+            if distance > (self._radius+20):
+                time_limit -= 1
+        total_steps = self._time - time_limit
         # print(f"Total steps: {total_steps}")
-        visualize_path(self._path, self._start[0], self._start[1], self._goal[0], self._goal[1], self._radius, get_position)
+        # visualize_path(self._path, self._start[0], self._start[1], self._goal[0], self._goal[1], self._radius, get_position)
+        trial_end = time.perf_counter()
+        trial_time = trial_end - trial_start
+        print(f"Inference time: {inference_time:.2f} seconds")
+        print(f"Trial time: {trial_time:.2f} seconds\n")
+        # add "at_goal" to make sure the format is the same.
         return total_steps, 1
 
 class lunar_lander_RP(RP):
@@ -787,8 +814,8 @@ if __name__ == "__main__":
     output_file = "trials_random_teleporter(10.10).csv"
     results = []
     random.seed(17)
-    seeds = [random.randint(1, 100) for _ in range(20)]
-    algorithms = [2,7]
+    seeds = [random.randint(1, 100) for _ in range(5)]
+    algorithms = [5,8]
     for algo in algorithms:
         print(f"Algorithm: {algo}")
         results_list = []
@@ -828,19 +855,15 @@ if __name__ == "__main__":
         elif algo == 7:
             algo = "GP Full"
         elif algo == 8:
-            algo = "GP full CI"
-        elif algo == 9:
-            algo = "GP full EA"
-        elif algo == 10:
-            algo = "GP full CI EA"
+            algo = "Single MCTS"
         results.append({
             # "force": 1500,
             "r":25,
-            "trial": 60,
+            "trial": 15,
             "algorithm": algo,
             "success_rate": success_rate,
             "results": results_list
         })
     df = pd.DataFrame(results)
-    df.to_csv(output_file, mode='a', index=False, header=not pd.io.common.file_exists(output_file))
-    print(f"Results saved to {output_file}")
+    # df.to_csv(output_file, mode='a', index=False, header=not pd.io.common.file_exists(output_file))
+    # print(f"Results saved to {output_file}")

@@ -95,14 +95,12 @@ class RP(ABC):
             # data.append({
             #     'state': state,
             #     'action': action,
-
-            
             #     'value': all_root_stats[i].get_Q_val(best_actions[i])+300
             # })
-        filename = 'vote_best_original.csv'
-        write_header = not os.path.exists(filename)
-        df = pd.DataFrame(data)
-        df.to_csv(filename, mode='a', header=write_header, index=False)
+        # filename = 'vote_best_original.csv'
+        # write_header = not os.path.exists(filename)
+        # df = pd.DataFrame(data)
+        # df.to_csv(filename, mode='a', header=write_header, index=False)
 
         for i in range(len(all_root_stats)):
             visit_counts.append(all_root_stats[i].num_state_action_visits(best_actions[i]))
@@ -111,52 +109,14 @@ class RP(ABC):
         # print(f"visit_counts: {visit_counts}")
         # print(f"action_values: {action_values}")
 
-        # # multi-action version.
-        # for stats in all_root_stats:
-        #     enabled_actions = stats._enabled_actions
-        #     for action in enabled_actions:   # action is a string
-        #         # prepare for data lists
-        #         actions.append(action)
-        #         # I add 300 to the q_values to make sure they are all positive(lunar lander environment)
-        #         q_values.append(stats.get_Q_val(action)+300)
-        #         # q_values.append(stats.get_Q_val(action))
-        #         visit_counts.append(stats.num_state_action_visits(action))
-        #         # action_values.append((action, stats.get_action_values(action)))
-        #         # Record data.
-        #         action_str = action
-        #         value = stats.get_Q_val(action)+300
-
-        #         # # For random teleporter env.
-        #         # r = float(action_str.split('_')[1])
-        #         # theta = float(action_str.split('_')[2])
-        #         # action = [float(r * np.cos(theta)), float(r * np.sin(theta))]
-
-        #         # For lunar lander env.
-        #         action = [float(action_str.split('_')[1]), float(action_str.split('_')[2])]
-        #         data.append({
-        #             'state': state,
-        #             'action': action,
-        #             'value': value
-        #         })
-        # filename = 'vote_multi.csv'
-        # write_header = not os.path.exists(filename)
-        # df = pd.DataFrame(data)
-        # df.to_csv(filename, mode='a', header=write_header, index=False)
-        # print(f"actions: {actions}")
-        # print(f"q_values: {q_values}")
-        # print(f"visit_counts: {visit_counts}")
-        # print(f"best_actions: {best_actions}")
-        # print(f"action_values: {action_values}")
-
-
         # Actions transformed into xy coordinate for lunar lander env.
-        actions_vector = np.array([[float(a.split('_')[1]), float(a.split('_')[2])] for a in actions]) 
+        # actions_vector = np.array([[float(a.split('_')[1]), float(a.split('_')[2])] for a in actions]) 
         # # Actions transformed into xy coordinate for random_teleporter env.
-        # actions_vector = np.array([
-        #     [float(a.split('_')[1]) * np.cos(float(a.split('_')[2])),
-        #     float(a.split('_')[1]) * np.sin(float(a.split('_')[2]))]
-        #     for a in actions
-        # ])
+        actions_vector = np.array([
+            [float(a.split('_')[1]) * np.cos(float(a.split('_')[2])),
+            float(a.split('_')[1]) * np.sin(float(a.split('_')[2]))]
+            for a in actions
+        ])
         q_values = np.array(q_values)
         visit_counts = np.array(visit_counts)
 
@@ -172,93 +132,49 @@ class RP(ABC):
         # print(f"best_index: {best_index}\n")
         return np.array([float(actions[best_index].split('_')[1]), float(actions[best_index].split('_')[2])])
 
-    def similarity_merge(self, best_actions, all_root_stats, gamma=1.5):
+    def similarity_merge(self, best_actions, all_root_stats, gamma=5):
         # print(f"best_actions: {best_actions}")
         actions = []
         q_values = []
         visit_counts = []
         state = all_root_stats[0]._state
-        # # I add this line to record q_values for a given action.
-        # action_values = []
         data = []
 
-        # best-action version.
         for stats in all_root_stats:
             enabled_actions = stats._enabled_actions
             for action in enabled_actions:   # action is a string
                 # prepare for data lists
                 actions.append(action)
                 # I add 300 to the q_values to make sure they are all positive(lunar lander environment)
-                q_values.append(stats.get_Q_val(action)+300)
-                # q_values.append(stats.get_Q_val(action))
+                # q_values.append(stats.get_Q_val(action)+300)
+                q_values.append(stats.get_Q_val(action))
                 visit_counts.append(stats.num_state_action_visits(action))
-                # action_values.append((action, stats.get_action_values(action)))
                 # Record data.
                 action_str = action
                 value = stats.get_Q_val(action)+300
 
                 # # For random teleporter env.
-                # r = float(action_str.split('_')[1])
-                # theta = float(action_str.split('_')[2])
-                # action = [float(r * np.cos(theta)), float(r * np.sin(theta))]
+                r = float(action_str.split('_')[1])
+                theta = float(action_str.split('_')[2])
+                action = [float(r * np.cos(theta)), float(r * np.sin(theta))]
 
                 # For lunar lander env.
-                action = [float(action_str.split('_')[1]), float(action_str.split('_')[2])]
-                values = stats.get_action_values(action_str)
-                for value in values:
-                    data.append({
-                        'state': state,
-                        'action': action,
-                        'value': value
-                    })
+                # action = [float(action_str.split('_')[1]), float(action_str.split('_')[2])]
+
                 # data.append({
                 #     'state': state,
                 #     'action': action,
                 #     'value': value
                 # })
-        filename = 'merge_multi.csv'
-        write_header = not os.path.exists(filename)
-        df = pd.DataFrame(data)
-        df.to_csv(filename, mode='a', header=write_header, index=False)
+        # filename = 'merge_multi.csv'
+        # write_header = not os.path.exists(filename)
+        # df = pd.DataFrame(data)
+        # df.to_csv(filename, mode='a', header=write_header, index=False)
         # print(f"actions: {actions}")
         # print(f"q_values: {q_values}")
         # print(f"visit_counts: {visit_counts}")
         # print(f"best_actions: {best_actions}")
         # print(f"action_values: {action_values}")
-
-        # # multi-action version.
-        # for i in range(len(best_actions)):
-        #     stats = all_root_stats[i]
-        #     action = best_actions[i]
-        #     # prepare for data lists
-        #     actions.append(action)
-        #     # I add 300 to the q_values to make sure they are all positive(lunar lander environment)
-        #     q_values.append(stats.get_Q_val(action)+300)
-        #     # q_values.append(stats.get_Q_val(action))
-        #     visit_counts.append(stats.num_state_action_visits(action))
-        #     # action_values.append((action, stats.get_action_values(action)))
-        #     # Record data.
-        #     action_str = action
-        #     value = stats.get_Q_val(action)+300
-
-        #     # # For random teleporter env.
-        #     # r = float(action_str.split('_')[1])
-        #     # theta = float(action_str.split('_')[2])
-        #     # action = [float(r * np.cos(theta)), float(r * np.sin(theta))]
-
-        #     # For lunar lander env.
-        #     action = [float(action_str.split('_')[1]), float(action_str.split('_')[2])]
-        #     data.append({
-        #         'state': state,
-        #         'action': action,
-        #         'value': value
-        #     })
-        # filename = 'merge_best.csv'
-        # write_header = not os.path.exists(filename)
-        # df = pd.DataFrame(data)
-        # # df.to_csv(filename, mode='a', header=write_header, index=False)
-
-
 
 
         actions_vector = np.array([[float(a.split('_')[1]), float(a.split('_')[2])] for a in actions]) 
@@ -266,10 +182,10 @@ class RP(ABC):
         visit_counts = np.array(visit_counts)
         # calculate similarity
         # For random teleporter env.
-        # K = np.exp(-gamma * (actions_vector[:, np.newaxis, 0]**2 + actions_vector[:, 0]**2 - 2 * actions_vector[:, np.newaxis, 0] * actions_vector[:, 0] * np.cos(actions_vector[:, np.newaxis, 1] - actions_vector[:, 1])))
+        K = np.exp(-gamma * (actions_vector[:, np.newaxis, 0]**2 + actions_vector[:, 0]**2 - 2 * actions_vector[:, np.newaxis, 0] * actions_vector[:, 0] * np.cos(actions_vector[:, np.newaxis, 1] - actions_vector[:, 1])))
 
         # For lunar_lander env.
-        K = np.exp(-gamma * np.linalg.norm(actions_vector[:, np.newaxis] - actions_vector, axis=2) ** 2)
+        # K = np.exp(-gamma * np.linalg.norm(actions_vector[:, np.newaxis] - actions_vector, axis=2) ** 2)
 
         # print(f"K: {K}")
         N_sim = visit_counts + np.sum(K * visit_counts, axis=1) - np.diag(K) * visit_counts
@@ -460,9 +376,9 @@ class RP(ABC):
             x = np.array(x).reshape(1, -1)  
             y_pred = gpr.predict(x)
             # the situation for considering the upper confidence bound.
-            mean, std = gpr.predict(x, return_std=True)
-            return -(mean[0] + 2.0 * std[0])
-            # return -y_pred[0]
+            # mean, std = gpr.predict(x, return_std=True)
+            # return -(mean[0] + 2.0 * std[0])
+            return -y_pred[0]
         x0 = np.zeros(X_train.shape[1])  
         # for random telepoter env.
         bounds_orig = [(-2, 4), (0, 4)]
@@ -484,13 +400,6 @@ class RP(ABC):
         y_opt_pred = scaler_y.inverse_transform([[y_opt_pred_scaled]])[0, 0]
         # print("choosen action:", x_opt)
 
-        # Case for choosing the nearest legal action.
-        distances = np.linalg.norm(X_train - x_opt, axis=1)
-        nearest_idx = np.argmin(distances)
-        nearest_point = X_train[nearest_idx]
-        action_vector = np.array([float(nearest_point[0]), float(nearest_point[1])])
-        # print(f"nearest_point: {nearest_point}\n")
-
         action_x, action_y = float(x_opt[0]), float(x_opt[1])
         # For random teleporter env.
         magnitude = np.sqrt(action_x**2 + action_y**2)
@@ -499,13 +408,13 @@ class RP(ABC):
         # For lunar lander env.
         # action_vector = np.array([action_x, action_y])   # Comment this line when using nearest legal action.
         # print(f"action_vector: {action_vector}")
-        data.append({
-            'state': state,
-            'action': action_vector,
-        })
-        filename = 'gp_multi.csv'
-        write_header = not os.path.exists(filename)
-        df = pd.DataFrame(data)
+        # data.append({
+        #     'state': state,
+        #     'action': action_vector,
+        # })
+        # filename = 'gp_multi.csv'
+        # write_header = not os.path.exists(filename)
+        # df = pd.DataFrame(data)
         # df.to_csv(filename, mode='a', header=write_header, index=False)
         return action_vector
 
@@ -527,7 +436,7 @@ class RP(ABC):
         pw_uct._mdp.set_rng(pw_uct._rng)
         # pw_uct._init_state(state=init_state, tree_level=0, parent_node=None, prev_action=None)
         pw_uct._mdp.set_initial_state(init_state)
-        policy = pw_uct.run(trials=15, t=100000, initial_tree_level=0)
+        policy = pw_uct.run(trials=193, t=100000, initial_tree_level=0)
         
         best_action = policy[0].get_action(init_state)
         root_stats = pw_uct._node_stats[(init_state, 0)][(None, None)]
@@ -535,6 +444,7 @@ class RP(ABC):
         del pw_uct
         gc.collect()
         return (best_action, root_stats)
+    
 
     def choose_action(self, current_state)->tuple:
         agent_pool = multiprocessing.get_context("fork").Pool(processes=self._jobs)
@@ -669,10 +579,10 @@ class noisy_teleporter_RP(RP):
         # visualize_path(self._path, self._start[0], self._start[1], self._goal[0], self._goal[1], self._radius, get_position)
         trial_end = time.perf_counter()
         trial_time = trial_end - trial_start
-        print(f"Inference time: {inference_time:.2f} seconds")
-        print(f"Trial time: {trial_time:.2f} seconds\n")
+        # print(f"Inference time: {inference_time:.2f} seconds")
+        # print(f"Trial time: {trial_time:.2f} seconds\n")
         # add "at_goal" to make sure the format is the same.
-        return total_steps, 1
+        return total_steps, 1, inference_time, trial_time
 
 class lunar_lander_RP(RP):
     def __init__(
@@ -804,29 +714,33 @@ def run_single_trial(seed, algo):
     # rp = lunar_lander_RP(seed=seed, algorithm=algo, jobs=4, num_runs=8, time=160, comb_algorithms_seed=algo)
     rp = noisy_teleporter_RP((0, 0), (100, 100), seed=seed, algorithm=algo, jobs=4, num_runs=8, radius=25, max_action_dist=5, comb_algorithms_seed=algo)
     # rp = pendulum_RP(seed=seed, algorithm=algo, jobs=4, num_runs=4, comb_algorithms_seed=algo)
-    result, at_goal = rp.run()
-    return result, at_goal
+    result, at_goal, inference_time, trial_time = rp.run()
+    return result, at_goal, inference_time, trial_time
 
 if __name__ == "__main__":
     timestamp = datetime.now().strftime("%Y%m%d_%H%M")
     output_dir = "/root/rapport-master/para_conti_algorithms/results/compare_results/root_parallelization"  
     os.makedirs(output_dir, exist_ok=True) 
-    output_file = "trials_random_teleporter(10.10).csv"
+    output_file = "time_random_teleporter(10.14).csv"
     results = []
-    random.seed(17)
-    seeds = [random.randint(1, 100) for _ in range(5)]
-    algorithms = [5,8]
+    random.seed(7)
+    seeds = [random.randint(1, 100) for _ in range(20)]
+    algorithms = [8]
     for algo in algorithms:
         print(f"Algorithm: {algo}")
         results_list = []
         success_num = 0
         count = 0
+        total_inference_time = 0.0
+        total_trial_time = 0.0
         # parallel running trials
         with ProcessPoolExecutor(max_workers = 4) as executor:
             futures = {executor.submit(run_single_trial, seed, algo): seed for seed in seeds}
             for future in as_completed(futures):
                 seed = futures[future]
-                result, at_goal = future.result()
+                result, at_goal, inference_time, trial_time = future.result()
+                total_inference_time += inference_time
+                total_trial_time += trial_time
                 # For mountain car env.
                 # if result < 150:
                 #     success_num += 1
@@ -838,7 +752,11 @@ if __name__ == "__main__":
                 print(f"Running algorithm {algo} trial {count} with seed {seed}")
         print(f"Total trials: {count}")
         print(f"Result: {results_list}\n")
+        aver_inference_time = total_inference_time / count
+        aver_trial_time = total_trial_time / count
         success_rate = success_num / len(seeds)
+        print(f"Average inference time: {aver_inference_time:.2f} seconds")
+        print(f"Average trial time: {aver_trial_time:.2f} seconds")
         print(f"Success rate: {success_rate}\n")
         if algo == 1:
             algo = "Similarity Vote"
@@ -859,11 +777,13 @@ if __name__ == "__main__":
         results.append({
             # "force": 1500,
             "r":25,
-            "trial": 15,
+            "trial": 193,
             "algorithm": algo,
             "success_rate": success_rate,
-            "results": results_list
+            "results": results_list,
+            "average_inference_time": aver_inference_time,
+            "average_trial_time": aver_trial_time
         })
     df = pd.DataFrame(results)
-    # df.to_csv(output_file, mode='a', index=False, header=not pd.io.common.file_exists(output_file))
-    # print(f"Results saved to {output_file}")
+    df.to_csv(output_file, mode='a', index=False, header=not pd.io.common.file_exists(output_file))
+    print(f"Results saved to {output_file}")

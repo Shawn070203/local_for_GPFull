@@ -74,8 +74,8 @@ class RP(ABC):
         # best-action version.
         for i in range(len(best_actions)):
             # I add 300 to the q_values to make sure they are all positive(lunar lander environment) 
-            q_values.append(all_root_stats[i].get_Q_val(best_actions[i])+300)
-            # q_values.append(all_root_stats[i].get_Q_val(best_actions[i]))
+            # q_values.append(all_root_stats[i].get_Q_val(best_actions[i])+300)
+            q_values.append(all_root_stats[i].get_Q_val(best_actions[i]))
             actions.append(best_actions[i])
             action_str = best_actions[i]
             # For random teleporter env. Record data.
@@ -436,7 +436,7 @@ class RP(ABC):
         pw_uct._mdp.set_rng(pw_uct._rng)
         # pw_uct._init_state(state=init_state, tree_level=0, parent_node=None, prev_action=None)
         pw_uct._mdp.set_initial_state(init_state)
-        policy = pw_uct.run(trials=193, t=100000, initial_tree_level=0)
+        policy = pw_uct.run(trials=120, t=100000, initial_tree_level=0)
         
         best_action = policy[0].get_action(init_state)
         root_stats = pw_uct._node_stats[(init_state, 0)][(None, None)]
@@ -506,7 +506,7 @@ class noisy_teleporter_RP(RP):
         # seeds = self._rng.integers(0, 100, self._num_runs, replace=False)
         pw_uct_args_all = []
         for i in range(self._num_runs):
-            mdp = create_mdp_noisy_teleporter(noisy=True, goal_radius=self._radius, minimum_actions_per_state=0, seed=1, max_action_dist_m=self._max_action_dist, min_action_dist_m=self._min_action_dist)
+            mdp = create_mdp_noisy_teleporter(noisy=False, goal_radius=self._radius, minimum_actions_per_state=0, seed=1, max_action_dist_m=self._max_action_dist, min_action_dist_m=self._min_action_dist, goal_x=self._goal[0], goal_y=self._goal[1])
             obj_dict = {
                 "name": "my_uct",
                 "rollout": mdp.widen_action_space,
@@ -531,13 +531,13 @@ class noisy_teleporter_RP(RP):
                     "debug": self._debug,
                     # "B": 2,
                     "B": 2,
-                    # "C": 1,
-                    "C": 2,
+                    "C": 1,
+                    # "C": 2,
                     # "alpha": 0.12,
-                    "alpha": 0.7,
-                    # "alpha": 0.4,
-                    # "beta": 1,
-                    "beta": 0.2,
+                    # "alpha": 0.7,
+                    "alpha": 0.4,
+                    "beta": 1,
+                    # "beta": 0.2,
                     "rng": np.random.default_rng(int(seeds[i])),
                     "rollout_steps": 100,
                     "debug": self._debug,
@@ -549,6 +549,11 @@ class noisy_teleporter_RP(RP):
     def move_state(self, action_vector, current_state):
         action_xy = (action_vector[0] * np.cos(action_vector[1]), action_vector[0] * np.sin(action_vector[1]))
         new_state = State({"x": current_state["x"] + action_xy[0], "y": current_state["y"] + action_xy[1]})
+        # apply corridor current. narrow 0.5     wide 2
+        if -2 < new_state["x"] and new_state["x"] < 2:
+            new_state = State({"x": current_state["x"] + action_xy[0], "y": current_state["y"] + action_xy[1] + 7})
+        else:
+            new_state = State({"x": current_state["x"] + action_xy[0], "y": current_state["y"] + action_xy[1] - abs((current_state["x"] + action_xy[0])) / 10})
         return new_state
 
     def run(self):
@@ -576,7 +581,7 @@ class noisy_teleporter_RP(RP):
                 time_limit -= 1
         total_steps = self._time - time_limit
         # print(f"Total steps: {total_steps}")
-        # visualize_path(self._path, self._start[0], self._start[1], self._goal[0], self._goal[1], self._radius, get_position)
+        visualize_path(self._path, self._start[0], self._start[1], self._goal[0], self._goal[1], self._radius, get_position)
         trial_end = time.perf_counter()
         trial_time = trial_end - trial_start
         # print(f"Inference time: {inference_time:.2f} seconds")
@@ -712,8 +717,11 @@ def visualize_action_path(action_path):
 
 def run_single_trial(seed, algo):
     # rp = lunar_lander_RP(seed=seed, algorithm=algo, jobs=4, num_runs=8, time=160, comb_algorithms_seed=algo)
-    rp = noisy_teleporter_RP((0, 0), (100, 100), seed=seed, algorithm=algo, jobs=4, num_runs=8, radius=25, max_action_dist=5, comb_algorithms_seed=algo)
+    # rp = noisy_teleporter_RP((0, 0), (100, 100), seed=seed, algorithm=algo, jobs=4, num_runs=8, radius=25, max_action_dist=5, comb_algorithms_seed=algo)
     # rp = pendulum_RP(seed=seed, algorithm=algo, jobs=4, num_runs=4, comb_algorithms_seed=algo)
+    ## corridor
+    rp = noisy_teleporter_RP((0, 0), (0, 150), seed=seed, algorithm=algo, jobs=4, num_runs=8, radius=15, max_action_dist=5, comb_algorithms_seed=algo)
+
     result, at_goal, inference_time, trial_time = rp.run()
     return result, at_goal, inference_time, trial_time
 
@@ -721,10 +729,10 @@ if __name__ == "__main__":
     timestamp = datetime.now().strftime("%Y%m%d_%H%M")
     output_dir = "/root/rapport-master/para_conti_algorithms/results/compare_results/root_parallelization"  
     os.makedirs(output_dir, exist_ok=True) 
-    output_file = "time_random_teleporter(10.14).csv"
+    output_file = "wide_corridor(10.15).csv"
     results = []
     random.seed(7)
-    seeds = [random.randint(1, 100) for _ in range(20)]
+    seeds = [random.randint(1, 100) for _ in range(50)]
     algorithms = [8]
     for algo in algorithms:
         print(f"Algorithm: {algo}")
@@ -776,8 +784,8 @@ if __name__ == "__main__":
             algo = "Single MCTS"
         results.append({
             # "force": 1500,
-            "r":25,
-            "trial": 193,
+            "r":15,
+            "trial": 120,
             "algorithm": algo,
             "success_rate": success_rate,
             "results": results_list,

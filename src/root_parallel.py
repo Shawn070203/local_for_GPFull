@@ -132,7 +132,7 @@ class RP(ABC):
         # print(f"best_index: {best_index}\n")
         return np.array([float(actions[best_index].split('_')[1]), float(actions[best_index].split('_')[2])])
 
-    def similarity_merge(self, best_actions, all_root_stats, gamma=5):
+    def similarity_merge(self, best_actions, all_root_stats, gamma=1):
         # print(f"best_actions: {best_actions}")
         actions = []
         q_values = []
@@ -355,52 +355,68 @@ class RP(ABC):
                 for value in values:
                     actions_xy.append(action)
                     action_values.append(value)
+                    data.append({
+                        'state': state,
+                        'action': action,
+                        'value': value
+                    })
 
         # GPR
-        X_train = np.array(actions_xy)
-        # y_train = np.array(q_values)
-        y_train = np.array(action_values)
-        scaler_X = StandardScaler()
-        scaler_y = StandardScaler()
+        actions_train = np.array(actions_xy)
+        values_train = np.array(action_values)
+        scaler_actions = StandardScaler()
+        scaler_values = StandardScaler()
 
-        X_train_scaled = scaler_X.fit_transform(X_train)
-        y_train_scaled = scaler_y.fit_transform(y_train.reshape(-1, 1)).ravel()
+        actions_train_scaled = scaler_actions.fit_transform(actions_train)
+        values_train_scaled = scaler_values.fit_transform(values_train.reshape(-1, 1)).ravel()
         # print("y_train_scaled:", y_train_scaled)
-        kernel = ConstantKernel(0.5, constant_value_bounds=(1e-3, 1e7)) * RBF(length_scale=[1.1, 1.1]) #0.5, 2.0 2.0 for single; 0.5, 4.0 4.0 for multi
-        # kernel = ConstantKernel(1.0) * Matern(length_scale=[8.0, 8.0], nu=1.5) 
-
-        gpr = GaussianProcessRegressor(kernel=kernel,alpha=0.1, optimizer=None)
+        kernel = ConstantKernel(constant_value=0.533**2) * RBF(length_scale=2.61) + WhiteKernel(noise_level=0.899)
+        # kernel = ConstantKernel(1.0, (1e-3, 1e3)) * RBF(1.0, (1e-2, 1e2)) + WhiteKernel(noise_level=1.0, noise_level_bounds=(1e-5, 1e1))
+        gpr = GaussianProcessRegressor(kernel=kernel, optimizer=None)
+        # gpr = GaussianProcessRegressor(kernel=kernel,alpha=0.1, optimizer=None)
         # gpr.fit(X_train, y_train)
-        gpr.fit(X_train_scaled, y_train_scaled)
-        def objective(x):
-            x = np.array(x).reshape(1, -1)  
-            y_pred = gpr.predict(x)
-            # the situation for considering the upper confidence bound.
-            # mean, std = gpr.predict(x, return_std=True)
-            # return -(mean[0] + 2.0 * std[0])
-            return -y_pred[0]
-        x0 = np.zeros(X_train.shape[1])  
+        gpr.fit(actions_train_scaled, values_train_scaled)
+
+        magnitudes = np.sqrt(actions_train[:, 0]**2 + actions_train[:, 1]**2)
+        mean_r = np.mean(magnitudes)
+        scale_r = np.std(magnitudes)
+
+        def objective_polar(params):
+            r_scaled, theta = params  # r 用 scaled, θ 保持原始值
+
+            r = r_scaled * scale_r + mean_r
+
+            x = r * np.cos(theta)
+            y = r * np.sin(theta)
+
+            xy_scaled = (np.array([[x, y]]) - scaler_actions.mean_) / scaler_actions.scale_
+            y_pred = gpr.predict(xy_scaled)
+            return -y_pred[0] 
+        
+        x0 = [2.0, np.pi/2]  
         # for random telepoter env.
-        bounds_orig = [(-2, 4), (0, 4)]
+        bounds_orig = [(0, 5), (0, np.pi)]
         # for lunar lander env.
         # bounds_orig = [(-1, 1), (-1, 1)]
-        bounds_scaled = []
-        for i, (low, high) in enumerate(bounds_orig):
-            mean = scaler_X.mean_[i]
-            # print("mean:", mean)
-            scale = scaler_X.scale_[i]
-            # print("scale:", scale)
-            low_scaled = (low - mean) / scale
-            high_scaled = (high - mean) / scale
-            bounds_scaled.append((min(low_scaled, high_scaled), max(low_scaled, high_scaled)))
-        res = minimize(objective, x0=x0, bounds=bounds_scaled, method='L-BFGS-B')
-        x_opt_scaled = res.x
-        x_opt = scaler_X.inverse_transform([x_opt_scaled])[0]
-        y_opt_pred_scaled = -res.fun
-        y_opt_pred = scaler_y.inverse_transform([[y_opt_pred_scaled]])[0, 0]
-        # print("choosen action:", x_opt)
 
-        action_x, action_y = float(x_opt[0]), float(x_opt[1])
+        # 计算 magnitude 的统计信息
+        magnitudes = np.sqrt(actions_train[:, 0]**2 + actions_train[:, 1]**2)
+        mean_r = np.mean(magnitudes)
+        scale_r = np.std(magnitudes)
+        low_scaled = (bounds_orig[0][0] - mean_r) / scale_r
+        high_scaled = (bounds_orig[0][1] - mean_r) / scale_r
+        bounds_scaled = [(min(low_scaled, high_scaled), max(low_scaled, high_scaled)),  # 对 r
+                        bounds_orig[1]] 
+
+        x0_scaled = [(x0[0] - mean_r) / scale_r, x0[1]]
+        res = minimize(objective_polar, x0=x0_scaled, bounds=bounds_scaled, method='L-BFGS-B')
+
+        r_opt_scaled, theta_opt = res.x
+        r_opt = r_opt_scaled * scale_r + mean_r  # 反归一化
+        x_opt = r_opt * np.cos(theta_opt)
+        y_opt = r_opt * np.sin(theta_opt)
+
+        action_x, action_y = float(x_opt), float(y_opt)
         # For random teleporter env.
         magnitude = np.sqrt(action_x**2 + action_y**2)
         delta = np.arctan2(action_y, action_x)
@@ -412,9 +428,9 @@ class RP(ABC):
         #     'state': state,
         #     'action': action_vector,
         # })
-        # filename = 'gp_multi.csv'
-        # write_header = not os.path.exists(filename)
-        # df = pd.DataFrame(data)
+        filename = 'gp_multi.csv'
+        write_header = not os.path.exists(filename)
+        df = pd.DataFrame(data)
         # df.to_csv(filename, mode='a', header=write_header, index=False)
         return action_vector
 
@@ -436,7 +452,7 @@ class RP(ABC):
         pw_uct._mdp.set_rng(pw_uct._rng)
         # pw_uct._init_state(state=init_state, tree_level=0, parent_node=None, prev_action=None)
         pw_uct._mdp.set_initial_state(init_state)
-        policy = pw_uct.run(trials=120, t=100000, initial_tree_level=0)
+        policy = pw_uct.run(trials=30, t=100000, initial_tree_level=0)
         
         best_action = policy[0].get_action(init_state)
         root_stats = pw_uct._node_stats[(init_state, 0)][(None, None)]
@@ -506,15 +522,15 @@ class noisy_teleporter_RP(RP):
         # seeds = self._rng.integers(0, 100, self._num_runs, replace=False)
         pw_uct_args_all = []
         for i in range(self._num_runs):
-            mdp = create_mdp_noisy_teleporter(noisy=False, goal_radius=self._radius, minimum_actions_per_state=0, seed=1, max_action_dist_m=self._max_action_dist, min_action_dist_m=self._min_action_dist, goal_x=self._goal[0], goal_y=self._goal[1])
+            mdp = create_mdp_noisy_teleporter(noisy=True, goal_radius=self._radius, minimum_actions_per_state=0, seed=1, max_action_dist_m=self._max_action_dist, min_action_dist_m=self._min_action_dist, goal_x=self._goal[0], goal_y=self._goal[1])
             obj_dict = {
                 "name": "my_uct",
                 "rollout": mdp.widen_action_space,
                 "reward": mdp.get_reward,
                 "max": True,
-                "goal_val": 9000,
+                "goal_val": 0,
                 # "goal_val": 200,
-                "dead_end_val":-5000
+                "dead_end_val":0
                 # "dead_end_val":0
             }
             pw_uct_args_all.append(
@@ -531,13 +547,13 @@ class noisy_teleporter_RP(RP):
                     "debug": self._debug,
                     # "B": 2,
                     "B": 2,
-                    "C": 1,
-                    # "C": 2,
+                    # "C": 1,
+                    "C": 1.2,
                     # "alpha": 0.12,
                     # "alpha": 0.7,
                     "alpha": 0.4,
-                    "beta": 1,
-                    # "beta": 0.2,
+                    # "beta": 1,
+                    "beta": 0.2,
                     "rng": np.random.default_rng(int(seeds[i])),
                     "rollout_steps": 100,
                     "debug": self._debug,
@@ -551,9 +567,9 @@ class noisy_teleporter_RP(RP):
         new_state = State({"x": current_state["x"] + action_xy[0], "y": current_state["y"] + action_xy[1]})
         # apply corridor current. narrow 0.5     wide 2
         if -2 < new_state["x"] and new_state["x"] < 2:
-            new_state = State({"x": current_state["x"] + action_xy[0], "y": current_state["y"] + action_xy[1] + 7})
+            new_state = State({"x": current_state["x"] + action_xy[0], "y": current_state["y"] + action_xy[1] + abs((current_state["x"] + action_xy[0])) / 2})
         else:
-            new_state = State({"x": current_state["x"] + action_xy[0], "y": current_state["y"] + action_xy[1] - abs((current_state["x"] + action_xy[0])) / 10})
+            new_state = State({"x": current_state["x"] + action_xy[0], "y": current_state["y"] + action_xy[1] - abs((current_state["x"] + action_xy[0])) / 2})
         return new_state
 
     def run(self):
@@ -577,7 +593,7 @@ class noisy_teleporter_RP(RP):
             current_state_x = current_state["x"]
             current_state_y = current_state["y"]
             distance = ((current_state_x - self._goal[0])**2 + (current_state_y - self._goal[1])**2)**0.5
-            if distance > (self._radius+20):
+            if distance > (self._radius):
                 time_limit -= 1
         total_steps = self._time - time_limit
         # print(f"Total steps: {total_steps}")
@@ -731,9 +747,9 @@ if __name__ == "__main__":
     os.makedirs(output_dir, exist_ok=True) 
     output_file = "wide_corridor(10.15).csv"
     results = []
-    random.seed(7)
-    seeds = [random.randint(1, 100) for _ in range(50)]
-    algorithms = [8]
+    random.seed(42)
+    seeds = [random.randint(1, 100) for _ in range(4)]
+    algorithms = [2,3,7,8]
     for algo in algorithms:
         print(f"Algorithm: {algo}")
         results_list = []
@@ -793,5 +809,5 @@ if __name__ == "__main__":
             "average_trial_time": aver_trial_time
         })
     df = pd.DataFrame(results)
-    df.to_csv(output_file, mode='a', index=False, header=not pd.io.common.file_exists(output_file))
-    print(f"Results saved to {output_file}")
+    # df.to_csv(output_file, mode='a', index=False, header=not pd.io.common.file_exists(output_file))
+    # print(f"Results saved to {output_file}")

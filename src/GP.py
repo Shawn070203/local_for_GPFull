@@ -9,147 +9,119 @@ import ast
 
 
 # # 读数据并指定列名
-df = pd.read_csv('/root/rapport-master/total_values.csv', header=None, names=['state', 'action', 'value'])
+df = pd.read_csv('/root/continuous-MCTS-aggregate-methods/gp_multi.csv', header=None, names=['state', 'action', 'value'])
 
-target_state_str = "State({'x': 0.8641408920288086, 'y': 0.021125302314758263, 'vel_x': 0.2460264205932617, 'vel_y': -0.7573616663614909, 'angle': 0.05283893644809723, 'vel_angular': -0.13689875602722168, 'left_contact': 0.0, 'right_contact': 0.0, 'game_over': False, 'awake': True})"
+target_state_str = "State({'x': 0, 'y': 0})"
 matched = df[df['state'] == target_state_str]
 
+actions_train = np.array([np.array(ast.literal_eval(a), dtype=np.float64) for a in matched['action']])
+values_train = matched['value'].astype(np.float64).values
+scaler_actions = StandardScaler()
+scaler_values = StandardScaler()
 
-# 转换为数组
-X_train = np.array([np.array(ast.literal_eval(a), dtype=np.float64) for a in matched['action']])
-y_train = matched['value'].astype(np.float64).values
-
-print("X_train:", X_train)
-print("y_train:", y_train)
-
-# # 构造训练数据
-# X_base = np.array([
-#     # [0.0, 0.0],
-#     # [1.0, 1.0],
-#     # [2.0, 0.5],
-#     # [3.0, 3.0],
-# ])
-# Y_samples = [
-#     # [1.0, 1.2, 0.9],
-#     # [2.0, 2.1],
-#     # [1.4, 1.5, 1.6, 1.5],
-#     # [2.3],
-# ]
-
-# # # 展开数据
-# X_train, y_train = [], []
-# for x, ys in zip(X_base, Y_samples):
-#     for y in ys:
-#         X_train.append(x)
-#         y_train.append(y)
-# X_train = np.array(X_train)
-# y_train = np.array(y_train)
-# print("X_train:", X_train)
-# print("y_train:", y_train)
-# 数据预处理
-scaler_X = StandardScaler()
-scaler_y = StandardScaler()
-
-X_train_scaled = scaler_X.fit_transform(X_train)
-y_train_scaled = scaler_y.fit_transform(y_train.reshape(-1, 1)).ravel()
-print("y_train_scaled:", y_train_scaled)
-# 模型训练
-kernel = ConstantKernel(0.5, constant_value_bounds=(1e-3, 1e7)) * RBF(length_scale=[4.0, 4.0])
-# kernel = ConstantKernel(1.0, (1e-2, 1e3)) * RBF(length_scale=[0.5, 0.5], length_scale_bounds=(0.05, 5.0)
+actions_train_scaled = scaler_actions.fit_transform(actions_train)
+values_train_scaled = scaler_values.fit_transform(values_train.reshape(-1, 1)).ravel()
+# print("y_train_scaled:", y_train_scaled)
+# kernel = ConstantKernel(0.5, constant_value_bounds=(1e-3, 1e7)) * RBF(length_scale=[1.1, 1.1]) #0.5, 2.0 2.0 for single; 0.5, 4.0 4.0 for multi
 # kernel = ConstantKernel(1.0) * Matern(length_scale=[8.0, 8.0], nu=1.5) 
-gpr = GaussianProcessRegressor(kernel=kernel,alpha=0.1, optimizer=None)
-# gpr = GaussianProcessRegressor(kernel=kernel, normalize_y=False, n_restarts_optimizer=10)
-
+kernel = ConstantKernel(1.0, (1e-3, 1e3)) * RBF(1.0, (1e-2, 1e2)) + WhiteKernel(noise_level=1.0, noise_level_bounds=(1e-5, 1e1))
+gpr = GaussianProcessRegressor(kernel=kernel)
+# gpr = GaussianProcessRegressor(kernel=kernel,alpha=0.1, optimizer=None)
 # gpr.fit(X_train, y_train)
-gpr.fit(X_train_scaled, y_train_scaled)
+gpr.fit(actions_train_scaled, values_train_scaled)
 
-# 目标函数：负的预测值
-def objective(x):
-    x = np.array(x).reshape(1, -1)  # 转为二维
-    y_pred = gpr.predict(x)
-    # the situation for considering the upper confidence bound.
-    mean, std = gpr.predict(x, return_std=True)
-    return -(mean[0] + 2.0 * std[0])
+magnitudes = np.sqrt(actions_train[:, 0]**2 + actions_train[:, 1]**2)
+mean_r = np.mean(magnitudes)
+scale_r = np.std(magnitudes)
 
-# 设置起点（可以多起点尝试更稳定）
-x0 = np.zeros(X_train.shape[1])  # 起点为归一化空间中心点
+def objective_polar(params):
+    r_scaled, theta = params  # r 用 scaled, θ 保持原始值
 
-# 设置边界，例如标准化后的空间一般在 [-3, 3]
-# random telepoter env.
-# bounds_orig = [(-2, 4), (0, 4)]
-# lunar lander env.
-bounds_orig = [(-1, 1), (-1, 1)]
-bounds_scaled = []
+    r = r_scaled * scale_r + mean_r
 
-for i, (low, high) in enumerate(bounds_orig):
-    mean = scaler_X.mean_[i]
-    # print("mean:", mean)
-    scale = scaler_X.scale_[i]
-    # print("scale:", scale)
-    low_scaled = (low - mean) / scale
-    high_scaled = (high - mean) / scale
-    bounds_scaled.append((min(low_scaled, high_scaled), max(low_scaled, high_scaled)))
-# print("bounds_scaled:", bounds_scaled)
-# 执行优化
-res = minimize(objective, x0=x0, bounds=bounds_scaled, method='L-BFGS-B')
+    x = r * np.cos(theta)
+    y = r * np.sin(theta)
 
-# 最优点（归一化空间）
-x_opt_scaled = res.x
+    xy_scaled = (np.array([[x, y]]) - scaler_actions.mean_) / scaler_actions.scale_
+    y_pred = gpr.predict(xy_scaled)
+    return -y_pred[0] 
 
-# 反标准化回原始空间
-x_opt = scaler_X.inverse_transform([x_opt_scaled])[0]
+x0 = [2.0, np.pi/2]  
+# for random telepoter env.
+bounds_orig = [(0, 5), (0, np.pi)]
+# for lunar lander env.
+# bounds_orig = [(-1, 1), (-1, 1)]
 
-# 先取负号还原预测值（在标准化空间）
-y_opt_pred_scaled = -res.fun
+# 计算 magnitude 的统计信息
+magnitudes = np.sqrt(actions_train[:, 0]**2 + actions_train[:, 1]**2)
+mean_r = np.mean(magnitudes)
+scale_r = np.std(magnitudes)
+low_scaled = (bounds_orig[0][0] - mean_r) / scale_r
+high_scaled = (bounds_orig[0][1] - mean_r) / scale_r
+bounds_scaled = [(min(low_scaled, high_scaled), max(low_scaled, high_scaled)),  # 对 r
+                bounds_orig[1]] 
 
-# 再反标准化为原始 y 空间（比如还原为真实单位）
-y_opt_pred = scaler_y.inverse_transform([[y_opt_pred_scaled]])[0, 0]
+x0_scaled = [(x0[0] - mean_r) / scale_r, x0[1]]
+res = minimize(objective_polar, x0=x0_scaled, bounds=bounds_scaled, method='L-BFGS-B')
+
+r_opt_scaled, theta_opt = res.x
+r_opt = r_opt_scaled * scale_r + mean_r  # 反归一化
+x_opt = r_opt * np.cos(theta_opt)
+y_opt = r_opt * np.sin(theta_opt)
+
+action_x, action_y = float(x_opt), float(y_opt)
+# For random teleporter env.
+magnitude = np.sqrt(action_x**2 + action_y**2)
+delta = np.arctan2(action_y, action_x)
+action_vector = np.array([magnitude, delta])
 
 
-distances = np.linalg.norm(X_train - x_opt, axis=1)
-nearest_idx = np.argmin(distances)
-nearest_point = X_train[nearest_idx]
+# distances = np.linalg.norm(values_train - np.array(x_opt, y_opt), axis=1)
+# nearest_idx = np.argmin(distances)
+# nearest_point = values_train[nearest_idx]
 
-print("是否成功优化:", res.success)
-print("最优点（原始空间）:", x_opt)
-print("最优点对应的训练点:", nearest_point)
-print("最大预测值:", y_opt_pred)
+# print("是否成功优化:", res.success)
+# print("最优点（原始空间）:", x_opt)
+# print("最优点对应的训练点:", nearest_point)
 print(gpr.kernel_)
 
-# 网格预测
-# random telepoter env.
-# x1 = np.linspace(-2, 4.5, 50)
-# x2 = np.linspace(0, 4.5, 50)
-# lunar lander env.
-x1 = np.linspace(-1, 1, 50)
-x2 = np.linspace(-1, 1, 50)
-X1, X2 = np.meshgrid(x1, x2)
-X_test = np.column_stack([X1.ravel(), X2.ravel()])
-X_test_scaled = scaler_X.transform(X_test)
-# y_pred, y_std = gpr.predict(X_test, return_std=True)
-y_pred_scaled, y_std_scaled = gpr.predict(X_test_scaled, return_std=True)
-y_pred = scaler_y.inverse_transform(y_pred_scaled.reshape(-1, 1)).ravel()
-y_std = y_std_scaled * scaler_y.scale_[0]  # 标准差也要放缩回来
+r_vals = np.linspace(0, 5, 50)         # magnitude
+theta_vals = np.linspace(0, np.pi, 50) # direction
+R, Theta = np.meshgrid(r_vals, theta_vals)
 
-Y_mean = y_pred.reshape(X1.shape)
-Y_upper = (y_pred + 2*y_std).reshape(X1.shape)
-Y_lower = (y_pred - 2*y_std).reshape(X1.shape)
+# === 转换成笛卡尔坐标 ===
+X = R * np.cos(Theta)
+Y = R * np.sin(Theta)
+
+# === 拼接并标准化 ===
+XY = np.column_stack([X.ravel(), Y.ravel()])
+XY_scaled = scaler_actions.transform(XY)
+
+# === GPR 预测 ===
+y_pred_scaled, y_std_scaled = gpr.predict(XY_scaled, return_std=True)
+y_pred = scaler_values.inverse_transform(y_pred_scaled.reshape(-1, 1)).ravel()
+y_std = y_std_scaled * scaler_values.scale_[0]
+
+# === 重塑回网格形式 ===
+Y_mean = y_pred.reshape(R.shape)
+Y_upper = (y_pred + 2*y_std).reshape(R.shape)
+Y_lower = (y_pred - 2*y_std).reshape(R.shape)
 
 # 交互式图：Plotly
 fig = go.Figure()
 
 # 预测均值表面
-fig.add_trace(go.Surface(z=Y_mean, x=X1, y=X2, colorscale='Viridis', name='Mean'))
+fig.add_trace(go.Surface(z=Y_mean, x=X, y=Y, colorscale='Viridis', name='Mean'))
 
 # 上置信界
-fig.add_trace(go.Surface(z=Y_upper, x=X1, y=X2, colorscale='Blues', showscale=False, opacity=0.4, name='Mean + 2σ'))
+fig.add_trace(go.Surface(z=Y_upper, x=X, y=Y, colorscale='Blues', showscale=False, opacity=0.4, name='Mean + 2σ'))
 
 # 下置信界
-fig.add_trace(go.Surface(z=Y_lower, x=X1, y=X2, colorscale='Blues', showscale=False, opacity=0.4, name='Mean - 2σ'))
+fig.add_trace(go.Surface(z=Y_lower, x=X, y=Y, colorscale='Blues', showscale=False, opacity=0.4, name='Mean - 2σ'))
 
 # 训练点
 fig.add_trace(go.Scatter3d(
-    x=X_train[:, 0], y=X_train[:, 1], z=y_train,
+    x=actions_train[:, 0], y=actions_train[:, 1], z=values_train,
     mode='markers',
     marker=dict(size=5, color='red'),
     name='Training Samples'
@@ -159,9 +131,9 @@ fig.add_trace(go.Scatter3d(
 fig.update_layout(
     title='3D Gaussian Process Regression with Confidence Intervals',
     scene=dict(
-        xaxis_title='x1',
-        yaxis_title='x2',
-        zaxis_title='y'
+        xaxis_title='x',
+        yaxis_title='y',
+        zaxis_title='z'
     ),
     width=900,
     height=700

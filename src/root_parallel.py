@@ -21,7 +21,6 @@ from sklearn.gaussian_process import GaussianProcessRegressor
 from sklearn.gaussian_process.kernels import RBF, ConstantKernel, WhiteKernel, Matern
 from sklearn.preprocessing import StandardScaler
 from scipy.optimize import minimize
-import ast
 import time
 
 
@@ -37,7 +36,6 @@ class RP(ABC):
             num_runs: int, 
             debug: bool = False,
             time: int = 100,
-            comb_algorithms_seed: list = [1, 0, 0, 0, 5]
         ) -> None:
             """
             Args:
@@ -60,7 +58,8 @@ class RP(ABC):
             self._time = time
             self._rng = np.random.default_rng(seed)
             self._debug = debug
-            self._comb_algorithms_seed = comb_algorithms_seed
+            self.agent_pool = multiprocessing.get_context("fork").Pool(processes=self._jobs)
+
 
         
     def similarity_vote(self, best_actions, all_root_stats, gamma=25):
@@ -161,11 +160,11 @@ class RP(ABC):
                 # For lunar lander env.
                 # action = [float(action_str.split('_')[1]), float(action_str.split('_')[2])]
 
-                # data.append({
-                #     'state': state,
-                #     'action': action,
-                #     'value': value
-                # })
+        #         data.append({
+        #             'state': state,
+        #             'action': action,
+        #             'value': value
+        #         })
         # filename = 'merge_multi.csv'
         # write_header = not os.path.exists(filename)
         # df = pd.DataFrame(data)
@@ -431,7 +430,7 @@ class RP(ABC):
         filename = 'gp_multi.csv'
         write_header = not os.path.exists(filename)
         df = pd.DataFrame(data)
-        # df.to_csv(filename, mode='a', header=write_header, index=False)
+        df.to_csv(filename, mode='a', header=write_header, index=False)
         return action_vector
 
     def single_MCTS(self, best_actions, all_root_stats):
@@ -449,7 +448,7 @@ class RP(ABC):
     @staticmethod
     def instantiate_and_run(leaf_parallel_uct_args, init_state):
         pw_uct = UCTPW(**leaf_parallel_uct_args)
-        pw_uct._mdp.set_rng(pw_uct._rng)
+        # pw_uct._mdp.set_rng(pw_uct._rng)
         # pw_uct._init_state(state=init_state, tree_level=0, parent_node=None, prev_action=None)
         pw_uct._mdp.set_initial_state(init_state)
         policy = pw_uct.run(trials=30, t=100000, initial_tree_level=0)
@@ -463,12 +462,16 @@ class RP(ABC):
     
 
     def choose_action(self, current_state)->tuple:
-        agent_pool = multiprocessing.get_context("fork").Pool(processes=self._jobs)
+        # agent_pool = multiprocessing.get_context("fork").Pool(processes=self._jobs)
         pw_uct_args_all = self.create_uctpw_args_all()
         parallel_inputs = [(pw_uct_args, current_state) for pw_uct_args in pw_uct_args_all]
-        para_results = agent_pool.starmap(self.instantiate_and_run, parallel_inputs)
+        para_results = self.agent_pool.starmap(self.instantiate_and_run, parallel_inputs)
+        # para_results = []
+        # for paral_input in parallel_inputs:
+        #     result = self.instantiate_and_run(*paral_input)
+        #     para_results.append(result)
         best_actions, all_root_stats = zip(*para_results)
-        agent_pool.close()
+        # agent_pool.close()
         swich = {
             1: self.similarity_vote,
             2: self.similarity_merge,
@@ -499,13 +502,12 @@ class noisy_teleporter_RP(RP):
             algorithm: int, 
             jobs: int, 
             num_runs: int, 
-            comb_algorithms_seed: list = [1, 0, 0, 0, 5],
             min_action_dist = 1, 
             max_action_dist = 10, 
             debug = False, 
             radius = 5
         ) -> None:
-        super().__init__(seed=seed, algorithm=algorithm, jobs=jobs, num_runs=num_runs, debug=debug, comb_algorithms_seed=comb_algorithms_seed)
+        super().__init__(seed=seed, algorithm=algorithm, jobs=jobs, num_runs=num_runs, debug=debug)
         self._start = start
         self._goal = goal
         self._min_action_dist = min_action_dist
@@ -519,10 +521,9 @@ class noisy_teleporter_RP(RP):
     
     def create_uctpw_args_all(self):
         seeds = self._rng.choice(np.arange(0, 100), self._num_runs, replace=False)
-        # seeds = self._rng.integers(0, 100, self._num_runs, replace=False)
         pw_uct_args_all = []
         for i in range(self._num_runs):
-            mdp = create_mdp_noisy_teleporter(noisy=True, goal_radius=self._radius, minimum_actions_per_state=0, seed=1, max_action_dist_m=self._max_action_dist, min_action_dist_m=self._min_action_dist, goal_x=self._goal[0], goal_y=self._goal[1])
+            mdp = create_mdp_noisy_teleporter(noisy=True, goal_radius=self._radius, minimum_actions_per_state=0, seed=int(seeds[i]), max_action_dist_m=self._max_action_dist, min_action_dist_m=self._min_action_dist, goal_x=self._goal[0], goal_y=self._goal[1])
             obj_dict = {
                 "name": "my_uct",
                 "rollout": mdp.widen_action_space,
@@ -536,8 +537,8 @@ class noisy_teleporter_RP(RP):
             pw_uct_args_all.append(
                 {
                     "objective": obj_dict,
-                    "goal_prop": self._goal_prop,
-                    "dead_end_prop": self._dead_end_prop,
+                    "goal_prop": mdp.goal_proposition,
+                    "dead_end_prop": mdp.deadend_proposition,
                     "mdp": mdp,
                     # "uct_weight": 120,
                     "uct_weight": 10,
@@ -566,10 +567,10 @@ class noisy_teleporter_RP(RP):
         action_xy = (action_vector[0] * np.cos(action_vector[1]), action_vector[0] * np.sin(action_vector[1]))
         new_state = State({"x": current_state["x"] + action_xy[0], "y": current_state["y"] + action_xy[1]})
         # apply corridor current. narrow 0.5     wide 2
-        if -2 < new_state["x"] and new_state["x"] < 2:
-            new_state = State({"x": current_state["x"] + action_xy[0], "y": current_state["y"] + action_xy[1] + abs((current_state["x"] + action_xy[0])) / 2})
-        else:
-            new_state = State({"x": current_state["x"] + action_xy[0], "y": current_state["y"] + action_xy[1] - abs((current_state["x"] + action_xy[0])) / 2})
+        # if -2 < new_state["x"] and new_state["x"] < 2:
+        #     new_state = State({"x": current_state["x"] + action_xy[0], "y": current_state["y"] + action_xy[1] + abs((current_state["x"] + action_xy[0])) / 2})
+        # else:
+        #     new_state = State({"x": current_state["x"] + action_xy[0], "y": current_state["y"] + action_xy[1] - abs((current_state["x"] + action_xy[0])) / 2})
         return new_state
 
     def run(self):
@@ -732,24 +733,20 @@ def visualize_action_path(action_path):
     pass
 
 def run_single_trial(seed, algo):
-    # rp = lunar_lander_RP(seed=seed, algorithm=algo, jobs=4, num_runs=8, time=160, comb_algorithms_seed=algo)
-    # rp = noisy_teleporter_RP((0, 0), (100, 100), seed=seed, algorithm=algo, jobs=4, num_runs=8, radius=25, max_action_dist=5, comb_algorithms_seed=algo)
+    # rp = lunar_lander_RP(seed=seed, algorithm=algo, jobs=4, num_runs=8, time=160)
+    rp = noisy_teleporter_RP((0, 0), (100, 100), seed=seed, algorithm=algo, jobs=4, num_runs=8, radius=25, max_action_dist=5)
     # rp = pendulum_RP(seed=seed, algorithm=algo, jobs=4, num_runs=4, comb_algorithms_seed=algo)
     ## corridor
-    rp = noisy_teleporter_RP((0, 0), (0, 150), seed=seed, algorithm=algo, jobs=4, num_runs=8, radius=15, max_action_dist=5, comb_algorithms_seed=algo)
+    # rp = noisy_teleporter_RP((0, 0), (0, 150), seed=seed, algorithm=algo, jobs=4, num_runs=8, radius=15, max_action_dist=5)
 
     result, at_goal, inference_time, trial_time = rp.run()
     return result, at_goal, inference_time, trial_time
 
 if __name__ == "__main__":
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M")
-    output_dir = "/root/rapport-master/para_conti_algorithms/results/compare_results/root_parallelization"  
-    os.makedirs(output_dir, exist_ok=True) 
-    output_file = "wide_corridor(10.15).csv"
     results = []
     random.seed(42)
     seeds = [random.randint(1, 100) for _ in range(4)]
-    algorithms = [2,3,7,8]
+    algorithms = [7]
     for algo in algorithms:
         print(f"Algorithm: {algo}")
         results_list = []
@@ -765,15 +762,16 @@ if __name__ == "__main__":
                 result, at_goal, inference_time, trial_time = future.result()
                 total_inference_time += inference_time
                 total_trial_time += trial_time
-                # For mountain car env.
-                # if result < 150:
-                #     success_num += 1
-                # For Random teleporter env.
+        #         # For mountain car env.
+        #         # if result < 150:
+        #         #     success_num += 1
+        #         # For Random teleporter env.
                 if result < 100:
                     success_num += 1
                 results_list.append(result)
                 count += 1
                 print(f"Running algorithm {algo} trial {count} with seed {seed}")
+        # run_single_trial(11,algo)
         print(f"Total trials: {count}")
         print(f"Result: {results_list}\n")
         aver_inference_time = total_inference_time / count
@@ -809,5 +807,6 @@ if __name__ == "__main__":
             "average_trial_time": aver_trial_time
         })
     df = pd.DataFrame(results)
+    output_file = "wide_corridor(10.15).csv"
     # df.to_csv(output_file, mode='a', index=False, header=not pd.io.common.file_exists(output_file))
     # print(f"Results saved to {output_file}")

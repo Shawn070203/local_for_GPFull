@@ -47,7 +47,7 @@ def test_gamma_value(gamma: float, num_trials: int = 5, verbose: bool = False) -
                 start=(0, 0),
                 goal=(100, 100),
                 seed=seed,
-                algorithm=2,  # similarity_merge
+                algorithm=1,  # similarity_merge
                 jobs=2,
                 num_runs=4,
                 radius=25,
@@ -55,12 +55,16 @@ def test_gamma_value(gamma: float, num_trials: int = 5, verbose: bool = False) -
             )
             
             # Modify similarity_merge to use our gamma
-            original_method = rp.similarity_merge
+            # original_method = rp.similarity_merge
+            original_method = rp.similarity_vote
             
-            def modified_similarity_merge(best_actions, all_root_stats, gamma_param=gamma):
+            # def modified_similarity_merge(best_actions, all_root_stats, gamma_param=gamma):
+            #     return original_method(best_actions, all_root_stats, gamma_param)
+            def modified_similarity_vote(best_actions, all_root_stats, gamma_param=gamma):
                 return original_method(best_actions, all_root_stats, gamma_param)
             
-            rp.similarity_merge = modified_similarity_merge
+            # rp.similarity_merge = modified_similarity_merge
+            rp.similarity_vote = modified_similarity_vote
             
             # Run trial
             result, at_goal, inference_time, trial_time = rp.run()

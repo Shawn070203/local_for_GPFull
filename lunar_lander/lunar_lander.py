@@ -74,6 +74,7 @@ class Lander_model(gym.Env, EzPickle):
         enable_wind: bool = False,
         wind_power: float = 0.0,
         turbulence_power: float = 0.0,
+        seed: Optional[int] = None,
     ):
         EzPickle.__init__(
             self,
@@ -162,7 +163,7 @@ class Lander_model(gym.Env, EzPickle):
             self.action_space = spaces.Discrete(4)
 
         self.render_mode = render_mode
-        self.reset()
+        self.reset(seed=seed)
 
     def _destroy(self):
         if not self.moon:
@@ -253,7 +254,7 @@ class Lander_model(gym.Env, EzPickle):
         # Apply the initial random impulse to the lander
         self.lander.ApplyForceToCenter(
             (
-                500,
+                1500,
                 0,
             ),
             True,
@@ -383,9 +384,7 @@ class Lander_model(gym.Env, EzPickle):
         side = (-tip[1], tip[0])
 
         # Generate two random numbers between -1/SCALE and 1/SCALE.
-        np_random = np.random.RandomState(42)
         dispersion = [self.np_random.uniform(-1.0, +1.0) / SCALE for _ in range(2)]
-        # dispersion = [np_random.uniform(-1.0, +1.0) / SCALE for _ in range(2)]
 
         m_power = 0.0
         if (self.continuous and action[0] > 0.0) or (
@@ -660,6 +659,7 @@ class LunarLanderMDP():
         noisy: bool = False,
         wind_power: float = 15.0,
         turbulence_power: float = 1.5,
+        continuous: bool = True,
         seed: int = None,
     ) -> None:
         """Construct the MDP.
@@ -675,15 +675,17 @@ class LunarLanderMDP():
         self.wind_power = wind_power
         self.turbulence_power = turbulence_power
         self.minimum_actions_per_state = 0
+        self.continuous = continuous
 
 
         self.lander_model = Lander_model(
             render_mode = None,
-            continuous = True,
+            continuous = self.continuous,
             gravity = -10.0,
             enable_wind = self.noisy,
             wind_power = self.wind_power,
             turbulence_power = self.turbulence_power,
+            seed = seed,
         )
 
         # state factors, not really used
@@ -890,8 +892,29 @@ class LunarLanderMDP():
             float: Reward for reaching successor state.
         """
         action = self.to_action_vector(state, action)
-        m_power = (np.clip(action[0], 0.0, 1.0) + 1.0) * 0.5  # affline to 0.5..1.0
-        s_power = np.clip(np.abs(action[1]), 0.5, 1.0)
+        m_power = 0.0
+        s_power = 0.0
+        if (self.continuous and action[0] > 0.0) or (
+            not self.continuous and action == 2
+        ):
+            # Main engine
+            if self.continuous:
+                m_power = (np.clip(action[0], 0.0, 1.0) + 1.0) * 0.5  # 0.5..1.0
+                assert m_power >= 0.5 and m_power <= 1.0
+            else:
+                m_power = 1.0
+        if (self.continuous and np.abs(action[1]) > 0.5) or (
+            not self.continuous and action in [1, 3]
+        ):
+            # Orientation/Side engines
+            if self.continuous:
+                direction = np.sign(action[1])
+                s_power = np.clip(np.abs(action[1]), 0.5, 1.0)
+                assert s_power >= 0.5 and s_power <= 1.0
+            else:
+                # action = 1 is left, action = 3 is right
+                direction = action - 2
+                s_power = 1.0
         reward = 0
         prev_shaping = (
             -100 * np.sqrt(state["x"] * state["x"] + state["y"] * state["y"])
@@ -919,6 +942,8 @@ class LunarLanderMDP():
         """Estimate the state value, which is the shaping value.
 
         Args:
+
+
             state (State):  State
 
         Returns:
@@ -1180,6 +1205,3 @@ def create_mdp(
         turbulence_power=turbulence_power,
         seed=seed,
     )
-
-# height = np.random.RandomState(1).uniform(0, (400/30.0) / 2, size=(11 + 1,))
-# print(height)

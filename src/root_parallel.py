@@ -24,6 +24,8 @@ from sklearn.preprocessing import StandardScaler
 from scipy.optimize import minimize
 import time
 from sklearn.cluster import KMeans
+import torch
+import gpytorch
 
 
 class RP(ABC):
@@ -442,10 +444,10 @@ class RP(ABC):
         #     'action': action_vector,
         # })
 
-        # filename = 'gp_multi.csv'
-        # write_header = not os.path.exists(filename)
-        # df = pd.DataFrame(data)
-        # df.to_csv(filename, mode='a', header=write_header, index=False)
+        filename = 'gp_multi.csv'
+        write_header = not os.path.exists(filename)
+        df = pd.DataFrame(data)
+        df.to_csv(filename, mode='a', header=write_header, index=False)
         return action_vector
 
     def gaussian_process_all_variation(self, best_actions, all_root_stats, num_inducing_points=50):
@@ -570,6 +572,116 @@ class RP(ABC):
         # df.to_csv(filename, mode='a', header=write_header, index=False)
         return action_vector
 
+    def gaussian_process_kissgp(self, best_actions, all_root_stats):
+        """
+        KISSGP-based Gaussian Process for action selection.
+        Uses GPyTorch's structured kernel interpolation for scalable exact GP inference.
+        Maintains same input/output interface as gaussian_process_all.
+        """
+        state = all_root_stats[0]._state
+        actions_xy = []
+        action_values = []
+        data=[]
+
+        # Collect all actions and their values from all root stats
+        for stats in all_root_stats:
+            enabled_actions = stats._enabled_actions
+            for action in enabled_actions:
+                action_str = action
+                # For lunar lander env
+                action = [float(action_str.split('_')[1]), float(action_str.split('_')[2])]
+                values = stats.get_action_values(action_str)
+                for value in values:
+                    actions_xy.append(action)
+                    action_values.append(value)
+                    # data.append({
+                    #     'state': state,
+                    #     'action': action,
+                    #     'value': value
+                    # })
+
+        # Prepare training data
+        actions_train = np.array(actions_xy)
+        values_train = np.array(action_values)
+        
+        # Convert to torch tensors
+        train_x = torch.tensor(actions_train, dtype=torch.float32)
+        train_y = torch.tensor(values_train, dtype=torch.float32)
+        
+        # Define KISSGP model
+        class KISSGPModel(gpytorch.models.ExactGP):
+            def __init__(self, train_x, train_y, likelihood):
+                super(KISSGPModel, self).__init__(train_x, train_y, likelihood)
+                
+                # Automatically choose grid size
+                grid_size = gpytorch.utils.grid.choose_grid_size(train_x)
+                
+                self.mean_module = gpytorch.means.ZeroMean()
+                self.covar_module = gpytorch.kernels.ScaleKernel(
+                    gpytorch.kernels.GridInterpolationKernel(
+                        gpytorch.kernels.RBFKernel(), 
+                        grid_size=grid_size, 
+                        num_dims=2
+                    )
+                )
+                
+                # Set kernel hyperparameters to match original implementation
+                # Original: ConstantKernel(constant_value=0.233**2) * RBF(length_scale=2.71)
+                # self.covar_module.outputscale = 0.233**2
+                # self.covar_module.base_kernel.base_kernel.lengthscale = 2.71
+                kernel = gpytorch.kernels.ScaleKernel(gpytorch.kernels.RBFKernel(lengthscale=2.71))
+                kernel.outputscale = 0.233**2
+            
+            def forward(self, x):
+                mean_x = self.mean_module(x)
+                covar_x = self.covar_module(x)
+                return gpytorch.distributions.MultivariateNormal(mean_x, covar_x)
+        
+        # Initialize likelihood with noise level matching WhiteKernel
+        # Original: WhiteKernel(noise_level=0.899)
+        likelihood = gpytorch.likelihoods.GaussianLikelihood()
+        likelihood.noise = 0.899
+        
+        # Create model
+        model = KISSGPModel(train_x, train_y, likelihood)
+
+        # Switch to evaluation mode
+        model.eval()
+        likelihood.eval()
+        
+        n = 50  # 50 means 2500 prediction points, adjust to control smoothness vs speed
+        test_x = torch.zeros(n*n, 2)
+        for i in range(n):
+            for j in range(n):
+                test_x[i*n + j][0] = -1.0 + 2.0 * (i / (n-1))  # x in [-1,1]
+                test_x[i*n + j][1] = -1.0 + 2.0 * (j / (n-1))  # y in [-1,1]
+        # Predict
+        with torch.no_grad(), gpytorch.settings.fast_pred_var():
+            observed_pred = likelihood(model(test_x))
+            pred_mean = observed_pred.mean.view(n, n)  # reshape to grid
+
+        pred_mean_np = pred_mean.detach().numpy()
+
+        max_idx = pred_mean_np.argmax()
+        i_max = max_idx // n
+        j_max = max_idx % n
+
+        # 对应坐标
+        x_max = -1.0 + 2.0 * (i_max / (n-1))
+        y_max = -1.0 + 2.0 * (j_max / (n-1))
+        # Extract action components
+        action_x, action_y = float(x_max), float(y_max)
+        action_vector = np.array([action_x, action_y])
+        # data.append({
+        #     'state': state,
+        #     'action': action_vector,
+        # })
+
+        # filename = 'kissgp_multi.csv'
+        # write_header = not os.path.exists(filename)
+        # df = pd.DataFrame(data)
+        # df.to_csv(filename, mode='a', header=write_header, index=False)
+        return action_vector
 
     def single_MCTS(self, best_actions, all_root_stats):
         q_values = []
@@ -587,7 +699,7 @@ class RP(ABC):
     def instantiate_and_run(leaf_parallel_uct_args, init_state):
         pw_uct = UCTPW(**leaf_parallel_uct_args)
         pw_uct._mdp.set_initial_state(init_state)
-        policy = pw_uct.run(trials=15, t=100000, initial_tree_level=0)
+        policy = pw_uct.run(trials=30, t=100000, initial_tree_level=0)
         
         best_action = policy[0].get_action(init_state)
         root_stats = pw_uct._node_stats[(init_state, 0)][(None, None)]
@@ -612,7 +724,8 @@ class RP(ABC):
             6: self.gaussian_process_best,
             7: self.gaussian_process_all,
             8: self.single_MCTS,
-            9: self.gaussian_process_all_variation  # Sparse GP version of GP all
+            9: self.gaussian_process_all_variation,  # Sparse GP version of GP all
+            10: self.gaussian_process_kissgp  # KISSGP-based GP
         }
 
         inference_start = time.perf_counter()
@@ -860,7 +973,7 @@ if __name__ == "__main__":
     random.seed(42)
     # seeds = [random.randint(1, 100) for _ in range(20)]
     seeds = random.sample(range(1, 101), 50)
-    algorithms = [9]
+    algorithms = [10]
     for algo in algorithms:
         print(f"Algorithm: {algo}")
         results_list = []
@@ -911,10 +1024,12 @@ if __name__ == "__main__":
             algo = "Single MCTS"
         elif algo == 9:
             algo = "GP All Variation"
+        elif algo == 10:
+            algo = "GP KISSGP"
         results.append({
             "force": 1500,
             # "r":15,
-            "trial": 15,
+            "trial": 30,
             "algorithm": algo,
             "success_rate": success_rate,
             "results": results_list,

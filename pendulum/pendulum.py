@@ -34,7 +34,7 @@ class Pendulum_model(gym.Env):
         "render_fps": 30,
     }
 
-    def __init__(self, render_mode: str | None = None, g=10.0):
+    def __init__(self, render_mode: str | None = None, g=10.0, seed= None,):
         self.max_speed = 8
         self.max_torque = 2.0
         self.dt = 0.05
@@ -57,7 +57,7 @@ class Pendulum_model(gym.Env):
             low=-self.max_torque, high=self.max_torque, shape=(1,), dtype=np.float32
         )
         self.observation_space = spaces.Box(low=-high, high=high, dtype=np.float32)
-        self.reset()
+        self.reset(seed=seed)
 
     def step(self, u):
         th, thdot = self.state  # th := theta
@@ -229,7 +229,7 @@ class PendulumMDP():
 
         self.rng, _ = np_random(seed=seed)
         self.minimum_actions_per_state = 0
-        self.pendulum_model = Pendulum_model(render_mode = None)
+        self.pendulum_model = Pendulum_model(render_mode = None, seed=seed)
 
         # state factors, not really used
         self.th_sf = FloatStateFactor("th", -np.pi, np.pi)
@@ -264,8 +264,9 @@ class PendulumMDP():
         )
         self.goal_proposition = Proposition("goal", goal_condition)
 
+        # a impossible deadend condition, just for the sake of having one
         dead_condition = DisjunctionCondition(
-            LessThanEqualCondition(self.th_sf, -np.pi),
+            LessThanEqualCondition(self.th_sf, -2*np.pi),
         )
         self.deadend_proposition = Proposition("dead", dead_condition)
 
@@ -429,8 +430,9 @@ class PendulumMDP():
         action = self.to_action_vector(state, action)
         # reward = 17.0
         reward = 0.0
-        # costs = angle_normalize(succ_state["th"]) ** 2 + 0.1 * succ_state["thdot"]**2 + 0.001 * (action**2)
-        costs = angle_normalize(succ_state["th"]) ** 2 + 0.1 * succ_state["thdot"]**2
+        costs = angle_normalize(succ_state["th"]) ** 2 + 0.1 * succ_state["thdot"]**2 + 0.001 * (action**2)
+        # costs = angle_normalize(succ_state["th"]) ** 2 + 0.1 * succ_state["thdot"]**2 + 0.15 * (action**2)
+        # costs = angle_normalize(succ_state["th"]) ** 2 + 0.1 * succ_state["thdot"]**2
         reward -= costs
         # print(f"state: {succ_state['x']}, velocity: {succ_state['velocity']}, reward: {reward}, action: {action}")
         return reward
@@ -466,8 +468,8 @@ class PendulumMDP():
         th = state["th"]
         thdot = state["thdot"]
 
-        # newthdot = thdot + (3 * g / (2 * l) * np.sin(th) + 3.0 / (m * l**2) * action) * dt   0.33
-        newthdot = thdot + (3 * g / (2 * l) * np.sin(th) + 3.0 / (m * l**2) * action*0.32) * dt
+        # newthdot = thdot + (3 * g / (2 * l) * np.sin(th) + 3.0 / (m * l**2) * action) * dt  
+        newthdot = thdot + (3 * g / (2 * l) * np.sin(th) + 3.0 / (m * l**2) * action*0.30) * dt
         newthdot = np.clip(newthdot, -self.pendulum_model.max_speed, self.pendulum_model.max_speed)
         newth = th + newthdot * dt
 

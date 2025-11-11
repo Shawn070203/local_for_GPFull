@@ -1,4 +1,5 @@
 from para_conti_algorithms.pendulum.pendulum import create_mdp as create_mdp_pendulum
+from para_conti_algorithms.mountain_car.mountain_car import create_mdp as create_mdp_mount_car
 from rapport_algorithms.markov.uct import UCTPW
 from rapport_models.markov.state import State
 from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -62,7 +63,7 @@ class RP(ABC):
             self.agent_pool = multiprocessing.get_context("fork").Pool(processes=self._jobs)
 
         
-    def similarity_vote(self, best_actions, all_root_stats, gamma=25): 
+    def similarity_vote(self, best_actions, all_root_stats, gamma=5): 
         q_values = []
         visit_counts = []
         action_values = []
@@ -75,7 +76,7 @@ class RP(ABC):
             actions.append(best_actions[i])
             action_str = best_actions[i]
 
-            # action = float(action_str.split('_')[1])
+        #     action = float(action_str.split('_')[1])
         #     data.append({
         #         'state': state,
         #         'action': action,
@@ -135,14 +136,14 @@ class RP(ABC):
         Q_sim = weighted_q / N_sim
         best_index = np.argmax(Q_sim)
 
-        action_vector = actions_vector[best_index]
-        data.append({
-            'state': state,
-            'action': action_vector,
-        })
-        filename = 'merge.csv'
-        write_header = not os.path.exists(filename)
-        df = pd.DataFrame(data)
+        # action_vector = actions_vector[best_index]
+        # data.append({
+        #     'state': state,
+        #     'action': action_vector,
+        # })
+        # filename = 'merge.csv'
+        # write_header = not os.path.exists(filename)
+        # df = pd.DataFrame(data)
         # df.to_csv(filename, mode='a', header=write_header, index=False)
         return actions_vector[best_index]
     
@@ -269,11 +270,11 @@ class RP(ABC):
         X_train_scaled = scaler_X.fit_transform(X_train)
         y_train_scaled = scaler_y.fit_transform(y_train.reshape(-1, 1)).ravel()
         # print("y_train_scaled:", y_train_scaled)
-        kernel = ConstantKernel(0.5, constant_value_bounds=(1e-3, 1e7)) * RBF(length_scale=2.5) # 0.5, 2.0 2.0 for single; 0.5, 4.0 4.0 for multi for lunar lander.
+        # kernel = ConstantKernel(0.5, constant_value_bounds=(1e-3, 1e7)) * RBF(length_scale=2.5) # 0.5, 2.0 2.0 for single; 0.5, 4.0 4.0 for multi for lunar lander.
         # 0.5, 0.8 2.5 for random teleporter env. 0.5, 2.5 for mountain car env.
-        # kernel = ConstantKernel(constant_value=0.233**2) * RBF(length_scale=2.71) + WhiteKernel(noise_level=0.899)
-        # gpr = GaussianProcessRegressor(kernel=kernel, optimizer=None)
-        gpr = GaussianProcessRegressor(kernel=kernel,alpha=0.1, optimizer=None)
+        kernel = ConstantKernel(constant_value=0.233**2) * RBF(length_scale=2.71) + WhiteKernel(noise_level=0.899)
+        gpr = GaussianProcessRegressor(kernel=kernel, optimizer=None)
+        # gpr = GaussianProcessRegressor(kernel=kernel,alpha=0.1, optimizer=None)
         gpr.fit(X_train_scaled, y_train_scaled)
 
         def objective(x):
@@ -282,9 +283,9 @@ class RP(ABC):
             return -y_pred[0]
         x0 = np.zeros(X_train.shape[1])  
         # for mountain car env.
-        # bounds_orig = [(-1.0, 1.0)]
+        bounds_orig = [(-1.0, 1.0)]
         # for pendulum env.
-        bounds_orig = [(-2.0, 2.0)]
+        # bounds_orig = [(-2.0, 2.0)]
 
         bounds_scaled = []
         for i, (low, high) in enumerate(bounds_orig):
@@ -323,7 +324,7 @@ class RP(ABC):
             enabled_actions = stats._enabled_actions
             for action in enabled_actions:   # action is a string
                 action_str = action
-                if len(stats.get_action_values(action_str)) >= 5:
+                if len(stats.get_action_values(action_str)) >= 7:
                     action = float(action_str.split('_')[1])
                     actions_xy.append(action)
                     q_values.append(stats.get_Q_val(action_str))
@@ -336,10 +337,10 @@ class RP(ABC):
 
         actions_train_scaled = scaler_actions.fit_transform(actions_train)
         values_train_scaled = scaler_values.fit_transform(values_train.reshape(-1, 1)).ravel()
-        # kernel = ConstantKernel(constant_value=0.233**2) * RBF(length_scale=2.71) + WhiteKernel(noise_level=0.899)
-        kernel = ConstantKernel(0.5, constant_value_bounds=(1e-3, 1e7)) * RBF(length_scale=2.5) # 0.5, 2.0 2.0 for single; 0.5, 4.0 4.0 for multi for lunar lander.
-        # gpr = GaussianProcessRegressor(kernel=kernel, optimizer=None)
-        gpr = GaussianProcessRegressor(kernel=kernel,alpha=0.1, optimizer=None)
+        kernel = ConstantKernel(constant_value=0.233**2) * RBF(length_scale=2.71) + WhiteKernel(noise_level=0.899)
+        # kernel = ConstantKernel(0.5, constant_value_bounds=(1e-3, 1e7)) * RBF(length_scale=2.5) # 0.5, 2.0 2.0 for single; 0.5, 4.0 4.0 for multi for lunar lander.
+        gpr = GaussianProcessRegressor(kernel=kernel, optimizer=None)
+        # gpr = GaussianProcessRegressor(kernel=kernel,alpha=0.1, optimizer=None)
         gpr.fit(actions_train_scaled, values_train_scaled)
         # print(gpr.kernel_)
 
@@ -352,7 +353,7 @@ class RP(ABC):
             return -y_pred[0]
         
         x0 = np.zeros(actions_train.shape[1])  
-        bounds_orig = [(-2.0, 2.0)]
+        bounds_orig = [(-1.0, 1.0)]
 
         bounds_scaled = []
         for i, (low, high) in enumerate(bounds_orig):
@@ -506,7 +507,7 @@ class RP(ABC):
     def instantiate_and_run(leaf_parallel_uct_args, init_state):
         pw_uct = UCTPW(**leaf_parallel_uct_args)
         pw_uct._mdp.set_initial_state(init_state)
-        policy = pw_uct.run(trials=41, t=100000, initial_tree_level=0)
+        policy = pw_uct.run(trials=123, t=100000, initial_tree_level=0)
         
         best_action = policy[0].get_action(init_state)
         root_stats = pw_uct._node_stats[(init_state, 0)][(None, None)]
@@ -552,19 +553,17 @@ class mountain_car_RP(RP):
             algorithm: int, 
             jobs: int, 
             num_runs: int, 
-            comb_algorithms_seed: list = [1, 0, 0, 0, 5],
             debug: bool = False,
             time: int = 200
         ) -> None:
-        super().__init__(seed=seed, algorithm=algorithm, jobs=jobs, num_runs=num_runs, debug=debug, time=time, comb_algorithms_seed=comb_algorithms_seed)
-        self._mdp_example = create_mdp_mount_car(seed=23)
+        super().__init__(seed=seed, algorithm=algorithm, jobs=jobs, num_runs=num_runs, debug=debug, time=time)
+        self._mdp_example = create_mdp_mount_car(seed=seed)
         self._goal_prop = self._mdp_example.goal_proposition
         self._dead_end_prop = self._mdp_example.deadend_proposition
         self.init_state = self._mdp_example.to_state(self._mdp_example.mountainCar_model)
 
 
     def create_uctpw_args_all(self):
-        # seeds = self._rng.integers(0, 100, self._num_runs, replace=False)
         seeds = self._rng.choice(np.arange(0, 100), self._num_runs, replace=False)
 
         pw_uct_args_all = []
@@ -573,20 +572,21 @@ class mountain_car_RP(RP):
             obj_dict = {
                 "name": "my_uct",
                 "rollout": mdp.heuristic_rollout,
+                # "rollout": mdp.widen_action_space,
                 "reward": mdp.get_reward,
                 "max": True,
-                "goal_val": 100,
-                "dead_end_val":-100
+                "goal_val": 0,
+                "dead_end_val": 0
             }
             pw_uct_args_all.append(
                 {
                     "objective": obj_dict,
-                    "goal_prop": self._goal_prop,
-                    "dead_end_prop": self._dead_end_prop,
+                    "goal_prop": mdp.goal_proposition,
+                    "dead_end_prop": mdp.deadend_proposition,
                     "mdp": mdp,
                     "uct_weight": 2,
                     # "uct_max_trial_length": 200,
-                    "uct_max_trial_length": 500,
+                    "uct_max_trial_length": 200,
                     "black_box_sampler": mdp.sample_successor,
                     "debug": self._debug,
                     "B": 5,
@@ -595,7 +595,7 @@ class mountain_car_RP(RP):
                     "alpha": 0.2,
                     "beta": 1,
                     "rng": np.random.default_rng(seed=int(seeds[i])),
-                    "rollout_steps": 500,
+                    "rollout_steps": 100,
                     "debug": self._debug,
                 }
             )
@@ -605,32 +605,31 @@ class mountain_car_RP(RP):
     def run(self):
         current_state = self.init_state
         # print(f"current_state: {current_state}")
-        time = self._time
-        action_path = []
-        # lander = LunarLander(continuous=True)
-        # lander.reset(seed=self._seed)
-
-        while time > 0:
-            # lander.render()
+        time_limit = self._time
+        inference_time = 0.0
+        trial_start = time.perf_counter()
+        while time_limit > 0:
             at_goal = self._goal_prop.cond.check_cond_sat(None, current_state)
             at_dead_end = self._dead_end_prop.cond.check_cond_sat(None, current_state)
             if at_goal or at_dead_end:
                 self._path.append((current_state, (0, 0)))
                 break
-            best_action = self.choose_action(current_state)
-            # best_action = [1, 1]
+            best_action, inference_time_step = self.choose_action(current_state)
+            inference_time += inference_time_step
             best_action_np = np.array([best_action])
             self._mdp_example.mountainCar_model.step(best_action_np)
             current_state = self._mdp_example.to_state(self._mdp_example.mountainCar_model)
-            action_path.append((current_state, best_action))
-            time -= 1
+            self._path.append((current_state, best_action))
+            time_limit -= 1
             # print(f"time: {time}")
             # print(f"best_action: {best_action}")
             # print(f"curren_state: {current_state}\n")
-        total_steps = self._time - time
+        total_steps = self._time - time_limit
         # print(f"Total steps: {total_steps}")
-
-        return total_steps, at_goal
+        total_steps = self._time - time_limit
+        trial_end = time.perf_counter()
+        trial_time = trial_end - trial_start
+        return total_steps, at_goal, inference_time, trial_time
 
 class pendulum_RP(RP):
     def __init__(
@@ -714,7 +713,8 @@ class pendulum_RP(RP):
         return total_steps, at_goal, inference_time, trial_time
 
 def run_single_trial(seed, algo):
-    rp = pendulum_RP(seed=seed, algorithm=algo, jobs=4, num_runs=8, time=150)
+    # rp = pendulum_RP(seed=seed, algorithm=algo, jobs=4, num_runs=8, time=150)
+    rp = mountain_car_RP(seed=seed, algorithm=algo, jobs=4, num_runs=8, time=200)
     result, at_goal, inference_time, trial_time = rp.run()
     return result, at_goal, inference_time, trial_time
 
@@ -740,11 +740,11 @@ if __name__ == "__main__":
                 total_inference_time += inference_time
                 total_trial_time += trial_time
                 # For mountain car env.
+                if result < 200 and at_goal:
+                    success_num += 1
+                # For pendulum env.
                 # if result < 150 and at_goal:
                 #     success_num += 1
-                # For pendulum env.
-                if result < 150 and at_goal:
-                    success_num += 1
                 results_list.append(result)
                 count += 1
                 print(f"Running algorithm {algo} trial {count} with seed {seed}")
@@ -777,7 +777,7 @@ if __name__ == "__main__":
         elif algo == 10:
             algo = "GP KISSGP"
         results.append({
-            "trial":41,
+            "trial":123,
             "algorithm": algo,
             "success_rate": success_rate,
             "results": results_list,
@@ -785,6 +785,6 @@ if __name__ == "__main__":
             "average_trial_time": aver_trial_time
         })
     df = pd.DataFrame(results)
-    output_file = "pendulum(11.10).csv"
+    output_file = "mountain_car(11.11).csv"
     df.to_csv(output_file, mode='a', index=False, header=not pd.io.common.file_exists(output_file))
     print(f"Results saved to {output_file}")

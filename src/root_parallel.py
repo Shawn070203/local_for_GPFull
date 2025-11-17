@@ -19,13 +19,14 @@ import random
 import pandas as pd
 import plotly.graph_objects as go
 from sklearn.gaussian_process import GaussianProcessRegressor
-from sklearn.gaussian_process.kernels import RBF, ConstantKernel, WhiteKernel, Matern
+from sklearn.gaussian_process.kernels import RBF, ConstantKernel, WhiteKernel
 from sklearn.preprocessing import StandardScaler
 from scipy.optimize import minimize
 import time
-from sklearn.cluster import KMeans
 import torch
 import gpytorch
+from typing import Dict, Any, Optional, List
+import argparse
 
 
 class RP(ABC):
@@ -40,6 +41,9 @@ class RP(ABC):
             num_runs: int, 
             debug: bool = False,
             time: int = 100,
+            uct_overrides: Optional[Dict[str, Any]] = None,
+            algo_params: Optional[Dict[str, Any]] = None,
+            pw_trials: int = 136,
         ) -> None:
             """
             Args:
@@ -63,10 +67,14 @@ class RP(ABC):
             self._rng = np.random.default_rng(seed)
             self._debug = debug
             self.agent_pool = multiprocessing.get_context("fork").Pool(processes=self._jobs)
+            self._uct_overrides = uct_overrides or {}
+            self._algo_params = algo_params or {}
+            self._pw_trials = pw_trials
 
 
         
     def similarity_vote(self, best_actions, all_root_stats, gamma=25):
+        gamma = float(self._algo_params.get("gamma", gamma))
         q_values = []
         visit_counts = []
         action_values = []
@@ -136,6 +144,7 @@ class RP(ABC):
         return np.array([float(actions[best_index].split('_')[1]), float(actions[best_index].split('_')[2])])
 
     def similarity_merge(self, best_actions, all_root_stats, gamma=1.5):
+        gamma = float(self._algo_params.get("gamma", gamma))
         # print(f"best_actions: {best_actions}")
         actions = []
         q_values = []
@@ -451,6 +460,8 @@ class RP(ABC):
         return action_vector
 
     def gaussian_process_all_variation(self, best_actions, all_root_stats, num_inducing_points=50):
+        threshold = int(self._algo_params.get("threshold", 1))  # Note: original default was 1, but root_parallel_1d uses threshold=50
+        max_action_dist = float(self._algo_params.get("max_action_dist", 5.0))
         state = all_root_stats[0]._state
         actions_xy = []
         q_values = []
@@ -461,21 +472,20 @@ class RP(ABC):
         for stats in all_root_stats:
             enabled_actions = stats._enabled_actions
             for action in enabled_actions:   # action is a string
-                # I add 300 to the q_values to make sure they are all positive(lunar lander environment)
-                # q_values.append(stats.get_Q_val(action)+300)
                 action_str = action
-                if len(stats.get_action_values(action_str)) >= 1:
+                if len(stats.get_action_values(action_str)) >= threshold:
                     q_values.append(stats.get_Q_val(action))
 
                     # For random teleporter env. Record data.
-                    # value = stats.get_Q_val(action)
-                    # r = float(action_str.split('_')[1])
-                    # theta = float(action_str.split('_')[2])
-                    # action = [float(r * np.cos(theta)), float(r * np.sin(theta))]
+                    r = float(action_str.split('_')[1])
+                    theta = float(action_str.split('_')[2])
+                    action = [float(r * np.cos(theta)), float(r * np.sin(theta))]
+                    actions_xy.append(action)
+
 
                     # For lunar lander env.
-                    action = [float(action_str.split('_')[1]), float(action_str.split('_')[2])]
-                    actions_xy.append(action)
+                    # action = [float(action_str.split('_')[1]), float(action_str.split('_')[2])]
+                    # actions_xy.append(action)
 
         # GPR
         actions_train = np.array(actions_xy)
@@ -487,7 +497,8 @@ class RP(ABC):
         actions_train_scaled = scaler_actions.fit_transform(actions_train)
         values_train_scaled = scaler_values.fit_transform(values_train.reshape(-1, 1)).ravel()
         # print("y_train_scaled:", y_train_scaled)
-        kernel = ConstantKernel(constant_value=0.233**2) * RBF(length_scale=2.71) + WhiteKernel(noise_level=0.899)
+        # kernel = ConstantKernel(constant_value=0.233**2) * RBF(length_scale=2.71) + WhiteKernel(noise_level=0.899)
+        kernel = ConstantKernel(constant_value=0.533**2) * RBF(length_scale=2.61) + WhiteKernel(noise_level=0.899)
         # kernel = ConstantKernel(1.0, (1e-3, 1e3)) * RBF(1.0, (1e-2, 1e2)) + WhiteKernel(noise_level=1.0, noise_level_bounds=(1e-5, 1e1))
         gpr = GaussianProcessRegressor(kernel=kernel, optimizer=None)
         # gpr = GaussianProcessRegressor(kernel=kernel)
@@ -508,57 +519,58 @@ class RP(ABC):
             y_pred = gpr.predict(xy_scaled)
             return -y_pred[0] 
         
-        # x0 = [2.0, np.pi/2]  
-        # # for random telepoter env.
+        x0 = [2.0, np.pi/2]  
+        # for random telepoter env.
         # bounds_orig = [(0, 5), (0, np.pi)]
-        # # 计算 magnitude 的统计信息
-        # magnitudes = np.sqrt(actions_train[:, 0]**2 + actions_train[:, 1]**2)
-        # mean_r = np.mean(magnitudes)
-        # scale_r = np.std(magnitudes)
-        # low_scaled = (bounds_orig[0][0] - mean_r) / scale_r
-        # high_scaled = (bounds_orig[0][1] - mean_r) / scale_r
-        # bounds_scaled = [(min(low_scaled, high_scaled), max(low_scaled, high_scaled)),  # 对 r
-        #                 bounds_orig[1]] 
-        # x0_scaled = [(x0[0] - mean_r) / scale_r, x0[1]]
-        # res = minimize(objective_polar, x0=x0_scaled, bounds=bounds_scaled, method='L-BFGS-B')
-        # r_opt_scaled, theta_opt = res.x
-        # r_opt = r_opt_scaled * scale_r + mean_r  # 反归一化
-        # x_opt = r_opt * np.cos(theta_opt)
-        # y_opt = r_opt * np.sin(theta_opt)
-        # action_x, action_y = float(x_opt), float(y_opt)
-        # magnitude = np.sqrt(action_x**2 + action_y**2)
-        # delta = np.arctan2(action_y, action_x)
-        # action_vector = np.array([magnitude, delta])
+        bounds_orig = [(0, max_action_dist), (0, np.pi)]
+        # 计算 magnitude 的统计信息
+        magnitudes = np.sqrt(actions_train[:, 0]**2 + actions_train[:, 1]**2)
+        mean_r = np.mean(magnitudes)
+        scale_r = np.std(magnitudes)
+        low_scaled = (bounds_orig[0][0] - mean_r) / scale_r
+        high_scaled = (bounds_orig[0][1] - mean_r) / scale_r
+        bounds_scaled = [(min(low_scaled, high_scaled), max(low_scaled, high_scaled)),  # 对 r
+                        bounds_orig[1]] 
+        x0_scaled = [(x0[0] - mean_r) / scale_r, x0[1]]
+        res = minimize(objective_polar, x0=x0_scaled, bounds=bounds_scaled, method='L-BFGS-B')
+        r_opt_scaled, theta_opt = res.x
+        r_opt = r_opt_scaled * scale_r + mean_r  # 反归一化
+        x_opt = r_opt * np.cos(theta_opt)
+        y_opt = r_opt * np.sin(theta_opt)
+        action_x, action_y = float(x_opt), float(y_opt)
+        magnitude = np.sqrt(action_x**2 + action_y**2)
+        delta = np.arctan2(action_y, action_x)
+        action_vector = np.array([magnitude, delta])
 
 
         # for lunar lander env.
-        def objective(x):
-            x = np.array(x).reshape(1, -1)  
-            y_pred = gpr.predict(x)
-            # the situation for considering the upper confidence bound.
-            # mean, std = gpr.predict(x, return_std=True)
-            # return -(mean[0] + 2.0 * std[0])
-            return -y_pred[0]
-        x0 = [0, 0]
-        bounds_orig = [(-1, 1), (-1, 1)]
-        bounds_scaled = []
-        for i, (low, high) in enumerate(bounds_orig):
-            mean = scaler_actions.mean_[i]
-            # print("mean:", mean)
-            scale = scaler_actions.scale_[i]
-            # print("scale:", scale)
-            low_scaled = (low - mean) / scale
-            high_scaled = (high - mean) / scale
-            bounds_scaled.append((min(low_scaled, high_scaled), max(low_scaled, high_scaled)))
-        res = minimize(objective, x0=x0, bounds=bounds_scaled, method='L-BFGS-B')
-        x_opt_scaled = res.x
-        x_opt = scaler_actions.inverse_transform([x_opt_scaled])[0]
-        y_opt_pred_scaled = -res.fun
-        y_opt_pred = scaler_values.inverse_transform([[y_opt_pred_scaled]])[0, 0]
-        # print("choosen action:", x_opt)
+        # def objective(x):
+        #     x = np.array(x).reshape(1, -1)  
+        #     y_pred = gpr.predict(x)
+        #     # the situation for considering the upper confidence bound.
+        #     # mean, std = gpr.predict(x, return_std=True)
+        #     # return -(mean[0] + 2.0 * std[0])
+        #     return -y_pred[0]
+        # x0 = [0, 0]
+        # bounds_orig = [(-1, 1), (-1, 1)]
+        # bounds_scaled = []
+        # for i, (low, high) in enumerate(bounds_orig):
+        #     mean = scaler_actions.mean_[i]
+        #     # print("mean:", mean)
+        #     scale = scaler_actions.scale_[i]
+        #     # print("scale:", scale)
+        #     low_scaled = (low - mean) / scale
+        #     high_scaled = (high - mean) / scale
+        #     bounds_scaled.append((min(low_scaled, high_scaled), max(low_scaled, high_scaled)))
+        # res = minimize(objective, x0=x0, bounds=bounds_scaled, method='L-BFGS-B')
+        # x_opt_scaled = res.x
+        # x_opt = scaler_actions.inverse_transform([x_opt_scaled])[0]
+        # y_opt_pred_scaled = -res.fun
+        # y_opt_pred = scaler_values.inverse_transform([[y_opt_pred_scaled]])[0, 0]
+        # # print("choosen action:", x_opt)
 
-        action_x, action_y = float(x_opt[0]), float(x_opt[1])
-        action_vector = np.array([action_x, action_y]) 
+        # action_x, action_y = float(x_opt[0]), float(x_opt[1])
+        # action_vector = np.array([action_x, action_y]) 
 
         # print(f"action_vector: {action_vector}")
         # data.append({
@@ -649,7 +661,7 @@ class RP(ABC):
         model.eval()
         likelihood.eval()
         
-        n = 50  # 50 means 2500 prediction points, adjust to control smoothness vs speed
+        n = int(self._algo_params.get("grid_n", 50))  # 50 means 2500 prediction points, adjust to control smoothness vs speed
         test_x = torch.zeros(n*n, 2)
         for i in range(n):
             for j in range(n):
@@ -696,10 +708,10 @@ class RP(ABC):
         return np.array([float(best_actions[best_index].split('_')[1]), float(best_actions[best_index].split('_')[2])])
 
     @staticmethod
-    def instantiate_and_run(leaf_parallel_uct_args, init_state):
+    def instantiate_and_run(leaf_parallel_uct_args, init_state, pw_trials: int):
         pw_uct = UCTPW(**leaf_parallel_uct_args)
         pw_uct._mdp.set_initial_state(init_state)
-        policy = pw_uct.run(trials=30, t=100000, initial_tree_level=0)
+        policy = pw_uct.run(trials=pw_trials, t=100000, initial_tree_level=0)
         
         best_action = policy[0].get_action(init_state)
         root_stats = pw_uct._node_stats[(init_state, 0)][(None, None)]
@@ -711,7 +723,7 @@ class RP(ABC):
 
     def choose_action(self, current_state)->tuple:
         pw_uct_args_all = self.create_uctpw_args_all()
-        parallel_inputs = [(pw_uct_args, current_state) for pw_uct_args in pw_uct_args_all]
+        parallel_inputs = [(pw_uct_args, current_state, self._pw_trials) for pw_uct_args in pw_uct_args_all]
         para_results = self.agent_pool.starmap(self.instantiate_and_run, parallel_inputs)
         best_actions, all_root_stats = zip(*para_results)
 
@@ -750,9 +762,10 @@ class noisy_teleporter_RP(RP):
             min_action_dist = 1, 
             max_action_dist = 10, 
             debug = False, 
-            radius = 5
+            radius = 5,
+            time: int = 100
         ) -> None:
-        super().__init__(seed=seed, algorithm=algorithm, jobs=jobs, num_runs=num_runs, debug=debug)
+        super().__init__(seed=seed, algorithm=algorithm, jobs=jobs, num_runs=num_runs, debug=debug, time=time)
         self._start = start
         self._goal = goal
         self._min_action_dist = min_action_dist
@@ -783,17 +796,18 @@ class noisy_teleporter_RP(RP):
                     "goal_prop": mdp.goal_proposition,
                     "dead_end_prop": mdp.deadend_proposition,
                     "mdp": mdp,
-                    "uct_weight": 10,
+                    "uct_weight": self._uct_overrides.get("uct_weight", 10),
                     # change trial length to 100
-                    "uct_max_trial_length": 10,
+                    "uct_max_trial_length": self._uct_overrides.get("uct_max_trial_length", 10),
                     "black_box_sampler": mdp.sample_successor,
                     "debug": self._debug,
-                    "B": 2,
-                    "C": 1.2,
-                    "alpha": 0.4,
-                    "beta": 0.2,
+                    "B": self._uct_overrides.get("B", 2),
+                    "C": self._uct_overrides.get("C", 1.2),
+                    "alpha": self._uct_overrides.get("alpha", 0.4),
+                    "beta": self._uct_overrides.get("beta", 0.2),
                     "rng": np.random.default_rng(int(seeds[i])),
                     "debug": self._debug,
+                    "rollout_steps": self._uct_overrides.get("rollout_steps", 100),
                 }
             )
 
@@ -803,10 +817,10 @@ class noisy_teleporter_RP(RP):
         action_xy = (action_vector[0] * np.cos(action_vector[1]), action_vector[0] * np.sin(action_vector[1]))
         new_state = State({"x": current_state["x"] + action_xy[0], "y": current_state["y"] + action_xy[1]})
         # apply corridor current. narrow 0.5     wide 2
-        if -0.5 < new_state["x"] and new_state["x"] < 0.5:
-            new_state = State({"x": current_state["x"] + action_xy[0], "y": current_state["y"] + action_xy[1] + abs((current_state["x"] + action_xy[0])) / 2})
-        else:
-            new_state = State({"x": current_state["x"] + action_xy[0], "y": current_state["y"] + action_xy[1] - abs((current_state["x"] + action_xy[0])) / 8})
+        # if -2 < new_state["x"] and new_state["x"] < 2:
+        #     new_state = State({"x": current_state["x"] + action_xy[0], "y": current_state["y"] + action_xy[1] + abs((current_state["x"] + action_xy[0])) / 2})
+        # else:
+        #     new_state = State({"x": current_state["x"] + action_xy[0], "y": current_state["y"] + action_xy[1] - abs((current_state["x"] + action_xy[0])) / 8})
         return new_state
 
     def run(self):
@@ -834,7 +848,7 @@ class noisy_teleporter_RP(RP):
                 time_limit -= 1
         total_steps = self._time - time_limit
         # print(f"Total steps: {total_steps}")
-        visualize_path(self._path, self._start[0], self._start[1], self._goal[0], self._goal[1], self._radius, get_position)
+        # visualize_path(self._path, self._start[0], self._start[1], self._goal[0], self._goal[1], self._radius, get_position)
         trial_end = time.perf_counter()
         trial_time = trial_end - trial_start
         # print(f"Inference time: {inference_time:.2f} seconds")
@@ -877,18 +891,19 @@ class lunar_lander_RP(RP):
                     "goal_prop": mdp.goal_proposition,
                     "dead_end_prop": mdp.deadend_proposition,
                     "mdp": mdp,
-                    "uct_weight": 7,
+                    "uct_weight": self._uct_overrides.get("uct_weight", 7),
                     # "uct_max_trial_length": 200,
-                    "uct_max_trial_length": 100,
+                    "uct_max_trial_length": self._uct_overrides.get("uct_max_trial_length", 100),
                     "black_box_sampler": mdp.sample_successor,
                     "debug": self._debug,
-                    "B": 2,
-                    "C": 1,
+                    "B": self._uct_overrides.get("B", 2),
+                    "C": self._uct_overrides.get("C", 1),
                     # "alpha": 0.12,
-                    "alpha": 0.4,
-                    "beta": 1,
+                    "alpha": self._uct_overrides.get("alpha", 0.4),
+                    "beta": self._uct_overrides.get("beta", 1),
                     "rng": np.random.default_rng(seed=int(seeds[i])),
                     "debug": self._debug,
+                    "rollout_steps": self._uct_overrides.get("rollout_steps", 100),
                 }
             )
 
@@ -958,85 +973,174 @@ def visualize_path(trial_path, start_x, start_y, goal_x, goal_y, goal_size, get_
     plt.savefig("output.png")
 
 
-def run_single_trial(seed, algo):
-    rp = lunar_lander_RP(seed=seed, algorithm=algo, jobs=4, num_runs=8, time=160)
-    # rp = noisy_teleporter_RP((0, 0), (100, 100), seed=seed, algorithm=algo, jobs=4, num_runs=8, radius=25, max_action_dist=5)
-    # rp = pendulum_RP(seed=seed, algorithm=algo, jobs=4, num_runs=4, comb_algorithms_seed=algo)
-    ## corridor
-    # rp = noisy_teleporter_RP((0, 0), (0, 150), seed=seed, algorithm=algo, jobs=4, num_runs=8, radius=15, max_action_dist=5)
-
+def run_single_trial(seed, algo, env, jobs, num_runs, time_limit, uct_overrides, algo_overrides, pw_trials, **env_kwargs):
+    if env == "lunar_lander":
+        rp = lunar_lander_RP(seed=seed, algorithm=algo, jobs=jobs, num_runs=num_runs, time=time_limit, debug=False)
+    elif env == "noisy_teleporter":
+        start = env_kwargs.get("start", (0, 0))
+        goal = env_kwargs.get("goal", (0, 150))
+        radius = env_kwargs.get("radius", 15)
+        max_action_dist = env_kwargs.get("max_action_dist", 5)
+        min_action_dist = env_kwargs.get("min_action_dist", 1)
+        rp = noisy_teleporter_RP(start=start, goal=goal, seed=seed, algorithm=algo, jobs=jobs, num_runs=num_runs, 
+                                 radius=radius, max_action_dist=max_action_dist, min_action_dist=min_action_dist, 
+                                 debug=False, time=time_limit)
+    else:
+        raise ValueError(f"Unknown environment: {env}")
+    # patch overrides
+    rp._uct_overrides = uct_overrides or {}
+    rp._algo_params = algo_overrides or {}
+    rp._pw_trials = pw_trials
     result, at_goal, inference_time, trial_time = rp.run()
     return result, at_goal, inference_time, trial_time
 
-if __name__ == "__main__":
+def algo_name(algo: int) -> str:
+    if algo == 1:
+        return "Similarity Vote"
+    if algo == 2:
+        return "Similarity Merge"
+    if algo == 3:
+        return "Max"
+    if algo == 4:
+        return "Average"
+    if algo == 5:
+        return "Most Visited"
+    if algo == 6:
+        return "GP Best"
+    if algo == 7:
+        return "GP Full"
+    if algo == 8:
+        return "Single MCTS"
+    if algo == 9:
+        return "GP All Variation"
+    if algo == 10:
+        return "GP KISSGP"
+    return f"Algo {algo}"
+
+def parse_overrides(kvs: List[str]) -> Dict[str, Any]:
+    overrides: Dict[str, Any] = {}
+    for kv in kvs or []:
+        if "=" not in kv:
+            continue
+        k, v = kv.split("=", 1)
+        k = k.strip()
+        v = v.strip()
+        # try to cast numeric types
+        try:
+            if "." in v:
+                overrides[k] = float(v)
+            else:
+                overrides[k] = int(v)
+        except ValueError:
+            # keep as string/bool-like
+            if v.lower() in ("true", "false"):
+                overrides[k] = v.lower() == "true"
+            else:
+                overrides[k] = v
+    return overrides
+
+def main():
+    parser = argparse.ArgumentParser(description="Root Parallel experiments CLI")
+    parser.add_argument("--env", choices=["lunar_lander", "noisy_teleporter"], default="noisy_teleporter", help="Environment to run")
+    parser.add_argument("--algo", type=int, default=8, help="Algorithm id (1..10)")
+    parser.add_argument("--trials", type=int, default=20, help="Number of trials (seeds)")
+    parser.add_argument("--pw-trials", type=int, default=136, help="Number of tree-search trials inside pw_uct.run(trials=...)")
+    parser.add_argument("--jobs", type=int, default=4, help="Worker processes inside each trial")
+    parser.add_argument("--num-runs", type=int, default=8, help="Parallel trees per trial")
+    parser.add_argument("--time", type=int, default=100, help="Time steps per episode")
+    parser.add_argument("--seeds", type=str, default="", help="Comma-separated custom seed list (overrides --trials)")
+    parser.add_argument("--max-workers", type=int, default=4, help="Max processes for parallel trials")
+    parser.add_argument("--override", nargs="*", default=[], help="Override UCT params, e.g. B=5 C=1 alpha=0.2 uct_weight=2 rollout_steps=100 uct_max_trial_length=200")
+    parser.add_argument("--algo-override", nargs="*", default=[], help="Override algorithm params, e.g. gamma=5 threshold=50 grid_n=60")
+    parser.add_argument("--output", type=str, default="results.csv", help="CSV output path")
+    # Environment-specific arguments
+    parser.add_argument("--start", type=str, default="0,0", help="Start position for noisy_teleporter (x,y)")
+    parser.add_argument("--goal", type=str, default="0,150", help="Goal position for noisy_teleporter (x,y)")
+    parser.add_argument("--radius", type=float, default=15, help="Goal radius for noisy_teleporter")
+    parser.add_argument("--max-action-dist", type=float, default=5, help="Max action distance for noisy_teleporter")
+    parser.add_argument("--min-action-dist", type=float, default=1, help="Min action distance for noisy_teleporter")
+    args = parser.parse_args()
+
+    overrides = parse_overrides(args.override)
+    algo_overrides = parse_overrides(args.algo_override)
+
+    # Parse start and goal for noisy_teleporter
+    start = tuple(map(float, args.start.split(",")))
+    goal = tuple(map(float, args.goal.split(",")))
+    env_kwargs = {
+        "start": start,
+        "goal": goal,
+        "radius": args.radius,
+        "max_action_dist": args.max_action_dist,
+        "min_action_dist": args.min_action_dist,
+    }
+
+    # seeds
+    if args.seeds:
+        seeds = [int(s.strip()) for s in args.seeds.split(",") if s.strip()]
+    else:
+        random.seed(42)
+        seeds = random.sample(range(1, 101), args.trials)
+
     results = []
-    random.seed(42)
-    # seeds = [random.randint(1, 100) for _ in range(20)]
-    seeds = random.sample(range(1, 101), 50)
-    algorithms = [10]
-    for algo in algorithms:
-        print(f"Algorithm: {algo}")
-        results_list = []
-        success_num = 0
-        count = 0
-        total_inference_time = 0.0
-        total_trial_time = 0.0
-        # parallel running trials
-        with ProcessPoolExecutor(max_workers = 4) as executor:
-            futures = {executor.submit(run_single_trial, seed, algo): seed for seed in seeds}
-            for future in as_completed(futures):
-                seed = futures[future]
-                result, at_goal, inference_time, trial_time = future.result()
-                total_inference_time += inference_time
-                total_trial_time += trial_time
-        #         # For mountain car env.
-        #         # if result < 150:
-        #         #     success_num += 1
-        #         # For Random teleporter env/lunar lander env.
-                if result < 160 and at_goal:
+    print(f"pw_trials: {args.pw_trials} ")
+    if overrides:
+        print(f"Overrides: {overrides}")
+    if algo_overrides:
+        print(f"Algo overrides: {algo_overrides}")
+
+    results_list = []
+    success_num = 0
+    count = 0
+    total_inference_time = 0.0
+    total_trial_time = 0.0
+    with ProcessPoolExecutor(max_workers=args.max_workers) as executor:
+        futures = {
+            executor.submit(run_single_trial, seed, args.algo, args.env, args.jobs, args.num_runs, 
+                          args.time, overrides, algo_overrides, args.pw_trials, **env_kwargs): seed
+            for seed in seeds
+        }
+        for future in as_completed(futures):
+            seed = futures[future]
+            result, at_goal, inference_time, trial_time = future.result()
+            total_inference_time += inference_time
+            total_trial_time += trial_time
+            # success criteria by env
+            if args.env == "lunar_lander":
+                if result < args.time and at_goal:
                     success_num += 1
-                results_list.append(result)
-                count += 1
-                print(f"Running algorithm {algo} trial {count} with seed {seed}")
-        print(f"Total trials: {count}")
-        print(f"Result: {results_list}\n")
-        aver_inference_time = total_inference_time / count
-        aver_trial_time = total_trial_time / count
-        success_rate = success_num / len(seeds)
-        print(f"Average inference time: {aver_inference_time:.2f} seconds")
-        print(f"Average trial time: {aver_trial_time:.2f} seconds")
-        print(f"Success rate: {success_rate}\n")
-        if algo == 1:
-            algo = "Similarity Vote"
-        elif algo == 2: 
-            algo = "Similarity Merge"
-        elif algo == 3:
-            algo = "Max"
-        elif algo == 4:
-            algo = "Average"
-        elif algo == 5:
-            algo = "Most Visited"
-        elif algo == 6:
-            algo = "GP Best"
-        elif algo == 7:
-            algo = "GP Full"
-        elif algo == 8:
-            algo = "Single MCTS"
-        elif algo == 9:
-            algo = "GP All Variation"
-        elif algo == 10:
-            algo = "GP KISSGP"
-        results.append({
-            "force": 1500,
-            # "r":15,
-            "trial": 30,
-            "algorithm": algo,
-            "success_rate": success_rate,
-            "results": results_list,
-            "average_inference_time": aver_inference_time,
-            "average_trial_time": aver_trial_time
-        })
+            else:  # noisy_teleporter
+                if result < 100 and at_goal:
+                    success_num += 1
+            results_list.append(result)
+            count += 1
+            print(f"Completed trial {count}/{len(seeds)} (seed={seed}) -> result={result}, goal={at_goal}")
+    print(f"Total trials: {count}")
+    print(f"Result: {results_list}\n")
+    aver_inference_time = total_inference_time / count
+    aver_trial_time = total_trial_time / count
+    success_rate = success_num / len(seeds)
+    print(f"Average inference time: {aver_inference_time:.2f} seconds")
+    print(f"Average trial time: {aver_trial_time:.2f} seconds")
+    print(f"Success rate: {success_rate}\n")
+
+    algo_str = algo_name(args.algo)
+    # expose threshold (for algo=9 GP All Variation) if provided; else default to 1
+    threshold_val = int(algo_overrides.get("threshold", 1)) if isinstance(algo_overrides.get("threshold", 1), (int, float, str)) else 1
+    results.append({
+        "threshold": threshold_val,
+        "r": args.radius if args.env == "noisy_teleporter" else None,
+        "trial": args.pw_trials,
+        "algorithm": algo_str,
+        "success_rate": success_rate,
+        "results": results_list,
+        "average_inference_time": aver_inference_time,
+        "average_trial_time": aver_trial_time,
+    })
     df = pd.DataFrame(results)
-    output_file = "lunar_lander(11.06 gpfull_variation).csv"
+    output_file = args.output
     df.to_csv(output_file, mode='a', index=False, header=not pd.io.common.file_exists(output_file))
     print(f"Results saved to {output_file}")
+
+if __name__ == "__main__":
+    main()

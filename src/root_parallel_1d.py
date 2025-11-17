@@ -23,6 +23,8 @@ import ast
 import time
 import torch
 import gpytorch
+import argparse
+from typing import Dict, Any, List, Optional
 
 
 
@@ -38,6 +40,9 @@ class RP(ABC):
             num_runs: int, 
             debug: bool = False,
             time: int = 100,
+            uct_overrides: Optional[Dict[str, Any]] = None,
+            algo_params: Optional[Dict[str, Any]] = None,
+            pw_trials: int = 120,
         ) -> None:
             """
             Args:
@@ -61,9 +66,13 @@ class RP(ABC):
             self._rng = np.random.default_rng(seed)
             self._debug = debug
             self.agent_pool = multiprocessing.get_context("fork").Pool(processes=self._jobs)
+            self._uct_overrides = uct_overrides or {}
+            self._algo_params = algo_params or {}
+            self._pw_trials = pw_trials
 
         
     def similarity_vote(self, best_actions, all_root_stats, gamma=5): 
+        gamma = float(self._algo_params.get("gamma", gamma))
         q_values = []
         visit_counts = []
         action_values = []
@@ -100,6 +109,7 @@ class RP(ABC):
         return float(actions[best_index].split('_')[1])
 
     def similarity_merge(self, best_actions, all_root_stats, gamma=5): 
+        gamma = float(self._algo_params.get("gamma", gamma))
         actions = []
         q_values = []
         visit_counts = []
@@ -270,11 +280,11 @@ class RP(ABC):
         X_train_scaled = scaler_X.fit_transform(X_train)
         y_train_scaled = scaler_y.fit_transform(y_train.reshape(-1, 1)).ravel()
         # print("y_train_scaled:", y_train_scaled)
-        # kernel = ConstantKernel(0.5, constant_value_bounds=(1e-3, 1e7)) * RBF(length_scale=2.5) # 0.5, 2.0 2.0 for single; 0.5, 4.0 4.0 for multi for lunar lander.
+        kernel = ConstantKernel(0.5, constant_value_bounds=(1e-3, 1e7)) * RBF(length_scale=2.5) # 0.5, 2.0 2.0 for single; 0.5, 4.0 4.0 for multi for lunar lander.
         # 0.5, 0.8 2.5 for random teleporter env. 0.5, 2.5 for mountain car env.
-        kernel = ConstantKernel(constant_value=0.233**2) * RBF(length_scale=2.71) + WhiteKernel(noise_level=0.899)
-        gpr = GaussianProcessRegressor(kernel=kernel, optimizer=None)
-        # gpr = GaussianProcessRegressor(kernel=kernel,alpha=0.1, optimizer=None)
+        # kernel = ConstantKernel(constant_value=0.233**2) * RBF(length_scale=2.71) + WhiteKernel(noise_level=0.899)
+        # gpr = GaussianProcessRegressor(kernel=kernel, optimizer=None)
+        gpr = GaussianProcessRegressor(kernel=kernel,alpha=0.1, optimizer=None)
         gpr.fit(X_train_scaled, y_train_scaled)
 
         def objective(x):
@@ -283,9 +293,9 @@ class RP(ABC):
             return -y_pred[0]
         x0 = np.zeros(X_train.shape[1])  
         # for mountain car env.
-        bounds_orig = [(-1.0, 1.0)]
+        # bounds_orig = [(-1.0, 1.0)]
         # for pendulum env.
-        # bounds_orig = [(-2.0, 2.0)]
+        bounds_orig = [(-2.0, 2.0)]
 
         bounds_scaled = []
         for i, (low, high) in enumerate(bounds_orig):
@@ -314,7 +324,8 @@ class RP(ABC):
 
         return action_vector
 
-    def gaussian_process_all_variation(self, best_actions, all_root_stats, num_inducing_points=50):
+    def gaussian_process_all_variation(self, best_actions, all_root_stats, threshold=50):
+        threshold = int(self._algo_params.get("threshold", threshold))
         state = all_root_stats[0]._state
         actions_xy = []
         q_values = []
@@ -324,7 +335,7 @@ class RP(ABC):
             enabled_actions = stats._enabled_actions
             for action in enabled_actions:   # action is a string
                 action_str = action
-                if len(stats.get_action_values(action_str)) >= 7:
+                if len(stats.get_action_values(action_str)) >= threshold:
                     action = float(action_str.split('_')[1])
                     actions_xy.append(action)
                     q_values.append(stats.get_Q_val(action_str))
@@ -353,6 +364,7 @@ class RP(ABC):
             return -y_pred[0]
         
         x0 = np.zeros(actions_train.shape[1])  
+        # bounds_orig = [(-2.0, 2.0)]
         bounds_orig = [(-1.0, 1.0)]
 
         bounds_scaled = []
@@ -459,7 +471,7 @@ class RP(ABC):
         model.eval()
         likelihood.eval()
         
-        n = 50  # 50 means 2500 prediction points, adjust to control smoothness vs speed
+        n = int(self._algo_params.get("grid_n", 50))  # 50 means 2500 prediction points
         test_x = torch.zeros(n*n, 2)
         for i in range(n):
             for j in range(n):
@@ -504,10 +516,10 @@ class RP(ABC):
         return float(best_actions[best_index].split('_')[1])
 
     @staticmethod
-    def instantiate_and_run(leaf_parallel_uct_args, init_state):
+    def instantiate_and_run(leaf_parallel_uct_args, init_state, pw_trials: int):
         pw_uct = UCTPW(**leaf_parallel_uct_args)
         pw_uct._mdp.set_initial_state(init_state)
-        policy = pw_uct.run(trials=123, t=100000, initial_tree_level=0)
+        policy = pw_uct.run(trials=pw_trials, t=100000, initial_tree_level=0)
         
         best_action = policy[0].get_action(init_state)
         root_stats = pw_uct._node_stats[(init_state, 0)][(None, None)]
@@ -518,7 +530,7 @@ class RP(ABC):
 
     def choose_action(self, current_state)->tuple:
         pw_uct_args_all = self.create_uctpw_args_all()
-        parallel_inputs = [(pw_uct_args, current_state) for pw_uct_args in pw_uct_args_all]
+        parallel_inputs = [(pw_uct_args, current_state, self._pw_trials) for pw_uct_args in pw_uct_args_all]
         para_results = self.agent_pool.starmap(self.instantiate_and_run, parallel_inputs)
         best_actions, all_root_stats = zip(*para_results)
 
@@ -584,18 +596,16 @@ class mountain_car_RP(RP):
                     "goal_prop": mdp.goal_proposition,
                     "dead_end_prop": mdp.deadend_proposition,
                     "mdp": mdp,
-                    "uct_weight": 2,
-                    # "uct_max_trial_length": 200,
-                    "uct_max_trial_length": 200,
+                    "uct_weight": self._uct_overrides.get("uct_weight", 2),
+                    "uct_max_trial_length": self._uct_overrides.get("uct_max_trial_length", 200),
                     "black_box_sampler": mdp.sample_successor,
                     "debug": self._debug,
-                    "B": 5,
-                    "C": 1,
-                    # "alpha": 0.12,
-                    "alpha": 0.2,
-                    "beta": 1,
+                    "B": self._uct_overrides.get("B", 5),
+                    "C": self._uct_overrides.get("C", 1),
+                    "alpha": self._uct_overrides.get("alpha", 0.2),
+                    "beta": self._uct_overrides.get("beta", 1),
                     "rng": np.random.default_rng(seed=int(seeds[i])),
-                    "rollout_steps": 100,
+                    "rollout_steps": self._uct_overrides.get("rollout_steps", 100),
                     "debug": self._debug,
                 }
             )
@@ -667,18 +677,18 @@ class pendulum_RP(RP):
                     "goal_prop": mdp.goal_proposition,
                     "dead_end_prop": mdp.deadend_proposition,
                     "mdp": mdp,
-                    "uct_weight": 2,
-                    "uct_max_trial_length": 100,
+                    "uct_weight": self._uct_overrides.get("uct_weight", 2),
+                    "uct_max_trial_length": self._uct_overrides.get("uct_max_trial_length", 100),
                     # "uct_max_trial_length": 500,
                     "black_box_sampler": mdp.sample_successor,
                     "debug": self._debug,
-                    "B": 5,
-                    "C": 1,
-                    "alpha": 0.12,
+                    "B": self._uct_overrides.get("B", 5),
+                    "C": self._uct_overrides.get("C", 1),
+                    "alpha": self._uct_overrides.get("alpha", 0.12),
                     # "alpha": 0.2,
-                    "beta": 1,
+                    "beta": self._uct_overrides.get("beta", 1),
                     "rng": np.random.default_rng(seed=int(seeds[i])),
-                    "rollout_steps": 10,
+                    "rollout_steps": self._uct_overrides.get("rollout_steps", 10),
                     "debug": self._debug,
                 }
             )
@@ -712,79 +722,152 @@ class pendulum_RP(RP):
         trial_time = trial_end - trial_start
         return total_steps, at_goal, inference_time, trial_time
 
-def run_single_trial(seed, algo):
-    # rp = pendulum_RP(seed=seed, algorithm=algo, jobs=4, num_runs=8, time=150)
-    rp = mountain_car_RP(seed=seed, algorithm=algo, jobs=4, num_runs=8, time=200)
+def run_single_trial(seed, algo, env, jobs, num_runs, time_limit, uct_overrides, algo_overrides, pw_trials):
+    if env == "pendulum":
+        rp = pendulum_RP(seed=seed, algorithm=algo, jobs=jobs, num_runs=num_runs, time=time_limit, debug=False, )
+    else:
+        rp = mountain_car_RP(seed=seed, algorithm=algo, jobs=jobs, num_runs=num_runs, time=time_limit, debug=False, )
+    # patch overrides
+    rp._uct_overrides = uct_overrides or {}
+    rp._algo_params = algo_overrides or {}
+    rp._pw_trials = pw_trials
     result, at_goal, inference_time, trial_time = rp.run()
     return result, at_goal, inference_time, trial_time
 
-if __name__ == "__main__":
+def algo_name(algo: int) -> str:
+    if algo == 1:
+        return "Similarity Vote"
+    if algo == 2:
+        return "Similarity Merge"
+    if algo == 3:
+        return "Max"
+    if algo == 4:
+        return "Average"
+    if algo == 5:
+        return "Most Visited"
+    if algo == 6:
+        return "GP Best"
+    if algo == 7:
+        return "GP Full"
+    if algo == 8:
+        return "Single MCTS"
+    if algo == 9:
+        return "GP All Variation"
+    if algo == 10:
+        return "GP KISSGP"
+    return f"Algo {algo}"
+
+def parse_overrides(kvs: List[str]) -> Dict[str, Any]:
+    overrides: Dict[str, Any] = {}
+    for kv in kvs or []:
+        if "=" not in kv:
+            continue
+        k, v = kv.split("=", 1)
+        k = k.strip()
+        v = v.strip()
+        # try to cast numeric types
+        try:
+            if "." in v:
+                overrides[k] = float(v)
+            else:
+                overrides[k] = int(v)
+        except ValueError:
+            # keep as string/bool-like
+            if v.lower() in ("true", "false"):
+                overrides[k] = v.lower() == "true"
+            else:
+                overrides[k] = v
+    return overrides
+
+def main():
+    parser = argparse.ArgumentParser(description="Root Parallel 1D experiments CLI")
+    parser.add_argument("--env", choices=["mountain_car", "pendulum"], default="mountain_car", help="Environment to run")
+    parser.add_argument("--algo", type=int, default=9, help="Algorithm id (1..10)")
+    parser.add_argument("--trials", type=int, default=30, help="Number of trials (seeds)")
+    parser.add_argument("--pw-trials", type=int, default=120, help="Number of tree-search trials inside pw_uct.run(trials=...)")
+    parser.add_argument("--jobs", type=int, default=4, help="Worker processes inside each trial")
+    parser.add_argument("--num-runs", type=int, default=8, help="Parallel trees per trial")
+    parser.add_argument("--time", type=int, default=200, help="Time steps per episode")
+    parser.add_argument("--seeds", type=str, default="", help="Comma-separated custom seed list (overrides --trials)")
+    parser.add_argument("--max-workers", type=int, default=4, help="Max processes for parallel trials")
+    parser.add_argument("--override", nargs="*", default=[], help="Override UCT params, e.g. B=5 C=1 alpha=0.2 uct_weight=2 rollout_steps=100 uct_max_trial_length=200")
+    parser.add_argument("--algo-override", nargs="*", default=[], help="Override algorithm params, e.g. gamma=5 num_inducing_points=100 grid_n=60")
+    parser.add_argument("--output", type=str, default="Mountain_car_sensitivity(11.16).csv", help="CSV output path")
+    args = parser.parse_args()
+
+    if args.env == "pendulum" and args.time == 200:
+        # default time align with pendulum defaults if user didn't override explicitly
+        args.time = 100
+
+    overrides = parse_overrides(args.override)
+    algo_overrides = parse_overrides(args.algo_override)
+
+    # seeds
+    if args.seeds:
+        seeds = [int(s.strip()) for s in args.seeds.split(",") if s.strip()]
+    else:
+        random.seed(42)
+        seeds = random.sample(range(1, 101), args.trials)
+
     results = []
-    random.seed(42)
-    seeds = random.sample(range(1, 101), 30)
-    # seeds = [95]
-    algorithms = [8]
-    for algo in algorithms:
-        print(f"Algorithm: {algo}")
-        results_list = []
-        success_num = 0
-        count = 0
-        total_inference_time = 0.0
-        total_trial_time = 0.0
-        # parallel running trials
-        with ProcessPoolExecutor(max_workers = 4) as executor:
-            futures = {executor.submit(run_single_trial, seed, algo): seed for seed in seeds}
-            for future in as_completed(futures):
-                seed = futures[future]
-                result, at_goal, inference_time, trial_time = future.result()
-                total_inference_time += inference_time
-                total_trial_time += trial_time
-                # For mountain car env.
-                if result < 200 and at_goal:
+    print(f"Environment: {args.env} | Algorithm: {args.algo} ({algo_name(args.algo)})")
+    print(f"Trials: {len(seeds)} | jobs: {args.jobs} | num_runs: {args.num_runs} | time: {args.time}")
+    if overrides:
+        print(f"Overrides: {overrides}")
+    if algo_overrides:
+        print(f"Algo overrides: {algo_overrides}")
+
+    results_list = []
+    success_num = 0
+    count = 0
+    total_inference_time = 0.0
+    total_trial_time = 0.0
+    with ProcessPoolExecutor(max_workers=args.max_workers) as executor:
+        futures = {
+            executor.submit(run_single_trial, seed, args.algo, "pendulum" if args.env == "pendulum" else "mountain_car",
+                            args.jobs, args.num_runs, args.time, overrides, algo_overrides, args.pw_trials): seed
+            for seed in seeds
+        }
+        for future in as_completed(futures):
+            seed = futures[future]
+            result, at_goal, inference_time, trial_time = future.result()
+            total_inference_time += inference_time
+            total_trial_time += trial_time
+            # success criteria by env
+            if args.env == "mountain_car":
+                if result < args.time and at_goal:
                     success_num += 1
-                # For pendulum env.
-                # if result < 150 and at_goal:
-                #     success_num += 1
-                results_list.append(result)
-                count += 1
-                print(f"Running algorithm {algo} trial {count} with seed {seed}")
-        print(f"Total trials: {count}")
-        print(f"Result: {results_list}\n")
-        aver_inference_time = total_inference_time / count
-        aver_trial_time = total_trial_time / count
-        success_rate = success_num / len(seeds)
-        print(f"Average inference time: {aver_inference_time:.2f} seconds")
-        print(f"Average trial time: {aver_trial_time:.2f} seconds")
-        print(f"Success rate: {success_rate}\n")
-        if algo == 1:
-            algo = "Similarity Vote"
-        elif algo == 2: 
-            algo = "Similarity Merge"
-        elif algo == 3:
-            algo = "Max"
-        elif algo == 4:
-            algo = "Average"
-        elif algo == 5:
-            algo = "Most Visited"
-        elif algo == 6:
-            algo = "GP Best"
-        elif algo == 7:
-            algo = "GP Full"
-        elif algo == 8:
-            algo = "Single MCTS"
-        elif algo == 9:
-            algo = "GP All Variation"
-        elif algo == 10:
-            algo = "GP KISSGP"
-        results.append({
-            "trial":123,
-            "algorithm": algo,
-            "success_rate": success_rate,
-            "results": results_list,
-            "average_inference_time": aver_inference_time,
-            "average_trial_time": aver_trial_time
-        })
+            else:  # pendulum
+                if result < args.time and at_goal:
+                    success_num += 1
+            results_list.append(result)
+            count += 1
+            print(f"Completed trial {count}/{len(seeds)} (seed={seed}) -> result={result}, goal={at_goal}")
+    print(f"Total trials: {count}")
+    print(f"Result: {results_list}\n")
+    aver_inference_time = total_inference_time / count
+    aver_trial_time = total_trial_time / count
+    success_rate = success_num / len(seeds)
+    print(f"Average inference time: {aver_inference_time:.2f} seconds")
+    print(f"Average trial time: {aver_trial_time:.2f} seconds")
+    print(f"Success rate: {success_rate}\n")
+
+    algo_str = algo_name(args.algo)
+    # expose threshold (for algo=9 GP All Variation) if provided; else default to 1
+    threshold_val = int(algo_overrides.get("threshold", 1)) if isinstance(algo_overrides.get("threshold", 1), (int, float, str)) else 1
+    results.append({
+        "threshold": threshold_val,
+        "trial": args.pw_trials,
+        "algorithm": algo_str,
+        "success_rate": success_rate,
+        "results": results_list,
+        "average_inference_time": aver_inference_time,
+        "average_trial_time": aver_trial_time,
+    })
     df = pd.DataFrame(results)
-    output_file = "mountain_car(11.11).csv"
+    output_file = args.output
     df.to_csv(output_file, mode='a', index=False, header=not pd.io.common.file_exists(output_file))
     print(f"Results saved to {output_file}")
+
+if __name__ == "__main__":
+    main()

@@ -1,215 +1,282 @@
 import matplotlib.pyplot as plt
 import numpy as np
-import matplotlib.patches as patches
-from matplotlib.patches import FancyBboxPatch, Circle
+from matplotlib.patches import FancyBboxPatch, Circle, ConnectionPatch
 import seaborn as sns
+
+SAMPLE_COLOR = "#e4572e"
 
 # Set seaborn style for better appearance
 sns.set()
 sns.set_style("whitegrid")
 sns.set_context("paper", font_scale=1.2)
 
-# Create figure with subplots
-fig = plt.figure(figsize=(14, 8))
+# Create figure with two subplots (a) and (b)
+fig, (ax1, ax2) = plt.subplots(
+    1,
+    2,
+    figsize=(13.2, 4.65),
+    gridspec_kw={"wspace": 0.04}
+)
 
 # =============================================================================
-# Subplot 1: MCTS Trees Visualization
+# Subplot 1: Traditional MCTS Rollouts (two trees)
 # =============================================================================
-ax1 = plt.subplot(2, 2, (1, 2))
+def node_radius(role: str) -> float:
+    return {
+        "root": 0.30,
+        "first": 0.25,
+        "internal": 0.20,
+        "leaf": 0.17,
+    }[role]
 
-# Draw MCTS trees with different shapes
-def draw_tree_node(ax, x, y, width, height, color, text, fontsize=10):
-    """Draw a tree node"""
-    rect = FancyBboxPatch((x-width/2, y-height/2), width, height,
-                         boxstyle="round,pad=0.02", 
-                         facecolor=color, edgecolor='black', linewidth=1)
-    ax.add_patch(rect)
-    ax.text(x, y, text, ha='center', va='center', fontsize=fontsize, weight='bold')
 
-def draw_tree_edge(ax, x1, y1, x2, y2, color='black', linewidth=1):
-    """Draw a tree edge"""
-    ax.plot([x1, x2], [y1, y2], color=color, linewidth=linewidth)
+def draw_node(ax, x, y, label, role):
+    color_map = {
+        "root": "#4c72b0",
+        "first": SAMPLE_COLOR,
+        "internal": "#bdc9e1",
+        "leaf": "#e9e9e9",
+    }
+    text_colors = {
+        "root": "white",
+        "first": "white",
+        "internal": "#1a1a1a",
+        "leaf": "#4d4d4d",
+    }
+    circle = Circle(
+        (x, y),
+        node_radius(role),
+        facecolor=color_map[role],
+        edgecolor="#1a1a1a",
+        linewidth=1.2,
+        alpha=0.95 if role in {"root", "first"} else 0.65,
+    )
+    ax.add_patch(circle)
+    ax.text(x, y, label, ha="center", va="center", fontsize=8, color=text_colors[role], weight="bold")
 
-# Tree 1: 2 branches, 4 leaves (more dynamic)
-draw_tree_node(ax1, 1, 8, 0.8, 0.4, 'lightblue', 'Root', 8)
-draw_tree_node(ax1, 0.3, 7, 0.6, 0.3, 'lightgreen', 'A1', 7)
-draw_tree_node(ax1, 1.7, 7, 0.6, 0.3, 'lightgreen', 'A2', 7)
-draw_tree_node(ax1, 0.1, 6, 0.5, 0.25, 'lightcoral', 'A1.1', 6)
-draw_tree_node(ax1, 0.5, 6, 0.5, 0.25, 'lightcoral', 'A1.2', 6)
-draw_tree_node(ax1, 1.3, 6, 0.5, 0.25, 'lightcoral', 'A2.1', 6)
-draw_tree_node(ax1, 2.1, 6, 0.5, 0.25, 'lightcoral', 'A2.2', 6)
 
-# Tree edges with varying thickness
-draw_tree_edge(ax1, 1, 7.8, 0.3, 7.15)
-draw_tree_edge(ax1, 1, 7.8, 1.7, 7.15)
-draw_tree_edge(ax1, 0.3, 6.85, 0.1, 6.125)
-draw_tree_edge(ax1, 0.3, 6.85, 0.5, 6.125)
-draw_tree_edge(ax1, 1.7, 6.85, 1.3, 6.125)
-draw_tree_edge(ax1, 1.7, 6.85, 2.1, 6.125)
+def draw_edge(ax, start_node, end_node, lw=1.6):
+    (x1, y1) = start_node["pos"]
+    (x2, y2) = end_node["pos"]
+    dx = x2 - x1
+    dy = y2 - y1
+    dist = np.hypot(dx, dy)
+    if dist == 0:
+        return
+    r1 = node_radius(start_node["role"])
+    r2 = node_radius(end_node["role"])
+    start_x = x1 + dx * (r1 / dist)
+    start_y = y1 + dy * (r1 / dist)
+    end_x = x2 - dx * (r2 / dist)
+    end_y = y2 - dy * (r2 / dist)
+    ax.plot([start_x, end_x], [start_y, end_y], color="#2f2f2f", linewidth=lw, alpha=0.7)
 
-# Tree 2: 3 branches, 6 leaves (more dynamic)
-draw_tree_node(ax1, 3, 8, 0.8, 0.4, 'lightblue', 'Root', 8)
-draw_tree_node(ax1, 2.2, 7, 0.6, 0.3, 'lightgreen', 'B1', 7)
-draw_tree_node(ax1, 3, 7, 0.6, 0.3, 'lightgreen', 'B2', 7)
-draw_tree_node(ax1, 3.8, 7, 0.6, 0.3, 'lightgreen', 'B3', 7)
-draw_tree_node(ax1, 1.8, 6, 0.5, 0.25, 'lightcoral', 'B1.1', 6)
-draw_tree_node(ax1, 2.6, 6, 0.5, 0.25, 'lightcoral', 'B1.2', 6)
-draw_tree_node(ax1, 2.7, 6, 0.5, 0.25, 'lightcoral', 'B2.1', 6)
-draw_tree_node(ax1, 3.3, 6, 0.5, 0.25, 'lightcoral', 'B2.2', 6)
-draw_tree_node(ax1, 3.4, 6, 0.5, 0.25, 'lightcoral', 'B3.1', 6)
-draw_tree_node(ax1, 4.2, 6, 0.5, 0.25, 'lightcoral', 'B3.2', 6)
 
-# Tree edges with varying thickness
-draw_tree_edge(ax1, 3, 7.8, 2.2, 7.15)
-draw_tree_edge(ax1, 3, 7.8, 3, 7.15)
-draw_tree_edge(ax1, 3, 7.8, 3.8, 7.15)
-draw_tree_edge(ax1, 2.2, 6.85, 1.8, 6.125)
-draw_tree_edge(ax1, 2.2, 6.85, 2.6, 6.125)
-draw_tree_edge(ax1, 3, 6.85, 2.7, 6.125)
-draw_tree_edge(ax1, 3, 6.85, 3.3, 6.125)
-draw_tree_edge(ax1, 3.8, 6.85, 3.4, 6.125)
-draw_tree_edge(ax1, 3.8, 6.85, 4.2, 6.125)
+tree_a_nodes = {
+    "a_root": {"pos": (1.3, 7.9-1.5), "label": "root", "role": "root"},
+    "a_a1": {"pos": (0.35, 6.3-1.5), "label": "a1", "role": "first"},
+    "a_a2": {"pos": (1.3, 6.2-1.5), "label": "a2", "role": "first"},
+    "a_a3": {"pos": (2.25, 6.25-1.5), "label": "a3", "role": "first"},
+    "a_l1": {"pos": (0.1, 4.6-1.5), "label": "l1", "role": "leaf"},
+    "a_l2": {"pos": (0.55, 4.6-1.5), "label": "l2", "role": "leaf"},
+    "a_l3": {"pos": (0.95, 4.8-1.5), "label": "l3", "role": "leaf"},
+    "a_l4": {"pos": (1.55, 4.4-1.5), "label": "l4", "role": "leaf"},
+    "a_l5": {"pos": (2.15, 4.8-1.5), "label": "l5", "role": "leaf"},
+    "a_l6": {"pos": (2.6, 4.4-1.5), "label": "l6", "role": "leaf"},
+}
 
-# Tree 3: 2 branches, 3 leaves (asymmetric, more dynamic)
-draw_tree_node(ax1, 5, 8, 0.8, 0.4, 'lightblue', 'Root', 8)
-draw_tree_node(ax1, 4.4, 7, 0.6, 0.3, 'lightgreen', 'C1', 7)
-draw_tree_node(ax1, 5.6, 7, 0.6, 0.3, 'lightgreen', 'C2', 7)
-draw_tree_node(ax1, 4.0, 6, 0.5, 0.25, 'lightcoral', 'C1.1', 6)
-draw_tree_node(ax1, 4.8, 6, 0.5, 0.25, 'lightcoral', 'C1.2', 6)
-draw_tree_node(ax1, 5.6, 6, 0.5, 0.25, 'lightcoral', 'C2.1', 6)
+tree_a_edges = [
+    ("a_root", "a_a1"),
+    ("a_root", "a_a2"),
+    ("a_root", "a_a3"),
+    ("a_a1", "a_l1"),
+    ("a_a1", "a_l2"),
+    ("a_a2", "a_l3"),
+    ("a_a2", "a_l4"),
+    ("a_a3", "a_l5"),
+    ("a_a3", "a_l6"),
+]
 
-# Tree edges with varying thickness
-draw_tree_edge(ax1, 5, 7.8, 4.4, 7.15)
-draw_tree_edge(ax1, 5, 7.8, 5.6, 7.15)
-draw_tree_edge(ax1, 4.4, 6.85, 4.0, 6.125)
-draw_tree_edge(ax1, 4.4, 6.85, 4.8, 6.125)
-draw_tree_edge(ax1, 5.6, 6.85, 5.6, 6.125)
+tree_b_nodes = {
+    "b_root": {"pos": (4.8, 7.9-1.5), "label": "root", "role": "root"},
+    "b_first1": {"pos": (4.0, 6.6-1.5), "label": "b1", "role": "first"},
+    "b_first2": {"pos": (5.2, 6.4-1.5), "label": "b2", "role": "first"},
+    "b_chain1": {"pos": (3.6, 5.0-1.5), "label": "c1", "role": "leaf"},
+    "b_chain2": {"pos": (3.2, 3.4-1.5), "label": "c2", "role": "leaf"},
+    "b_side": {"pos": (4.6, 4.4-1.5), "label": "c3", "role": "leaf"},
+}
 
-# Add statistics collection arrows
-ax1.annotate('', xy=(1, 5.5), xytext=(1, 5.8), 
-            arrowprops=dict(arrowstyle='->', color='red', lw=2))
-ax1.annotate('', xy=(3, 5.5), xytext=(3, 5.8), 
-            arrowprops=dict(arrowstyle='->', color='red', lw=2))
-ax1.annotate('', xy=(5, 5.5), xytext=(5, 5.8), 
-            arrowprops=dict(arrowstyle='->', color='red', lw=2))
+tree_b_edges = [
+    ("b_root", "b_first1"),
+    ("b_root", "b_first2"),
+    ("b_first1", "b_chain1"),
+    ("b_chain1", "b_chain2"),
+    ("b_first2", "b_side"),
+]
 
-# Add text labels
-ax1.text(1, 5.2, 'Stats', ha='center', va='center', fontsize=8, color='red', weight='bold')
-ax1.text(3, 5.2, 'Stats', ha='center', va='center', fontsize=8, color='red', weight='bold')
-ax1.text(5, 5.2, 'Stats', ha='center', va='center', fontsize=8, color='red', weight='bold')
+for parent, child in tree_a_edges:
+    draw_edge(ax1, tree_a_nodes[parent], tree_a_nodes[child])
 
-# Add aggregation arrow
-ax1.annotate('', xy=(3, 4.5), xytext=(3, 5), 
-            arrowprops=dict(arrowstyle='->', color='blue', lw=3))
-ax1.text(3, 4.2, 'Aggregate', ha='center', va='center', fontsize=10, color='blue', weight='bold')
+for parent, child in tree_b_edges:
+    draw_edge(ax1, tree_b_nodes[parent], tree_b_nodes[child], lw=1.3)
 
-# Add aggregated statistics box
-draw_tree_node(ax1, 3, 3.5, 2, 0.6, 'lightyellow', 'Aggregated\nStatistics', 10)
+for node in tree_a_nodes.values():
+    draw_node(ax1, *node["pos"], node["label"], node["role"])
 
-ax1.set_xlim(-0.5, 6.5)
-ax1.set_ylim(2.5, 8.5)
-ax1.set_title('(a) MCTS Tree Statistics Collection', fontsize=14, weight='bold', pad=20)
-ax1.axis('off')
+for node in tree_b_nodes.values():
+    draw_node(ax1, *node["pos"], node["label"], node["role"])
+
+first_layer_lookup = {
+    "a1": tree_a_nodes["a_a1"]["pos"],
+    "a2": tree_a_nodes["a_a2"]["pos"],
+    "a3": tree_a_nodes["a_a3"]["pos"],
+    "b1": tree_b_nodes["b_first1"]["pos"],
+    "b2": tree_b_nodes["b_first2"]["pos"],
+}
+
+ax1.text(1.3, 8.3-1.3, "Tree A", ha="center", fontsize=12, color="#1a1a1a", weight="bold")
+ax1.text(4.8, 8.3-1.3, "Tree B", ha="center", fontsize=12, color="#1a1a1a", weight="bold")
+
+ax1.set_xlim(-0.2, 6.4)
+ax1.set_ylim(0.8, 9.0)
+ax1.axis("off")
 
 # =============================================================================
 # Subplot 2: GP-based Action Interpolation
 # =============================================================================
-ax2 = plt.subplot(2, 2, 3)
+ax2 = plt.subplot(1, 2, 2)
 
 # Generate 1D function data
 np.random.seed(42)
 x = np.linspace(0, 10, 100)
-true_function = 0.5 * np.sin(0.8 * x) + 0.3 * np.cos(1.2 * x) + 0.1 * x
+true_function = 1.25 - 0.045 * (x - 5) ** 2 + 0.1 * np.sin(0.6 * (x - 5))
+y_lower = true_function.min() - 0.6
+y_upper = true_function.max() + 0.3
 
 # Sample some actions (discrete points)
-sampled_actions = np.array([1.5, 3.2, 5.8, 7.1, 8.5])
-sampled_values = 0.5 * np.sin(0.8 * sampled_actions) + 0.3 * np.cos(1.2 * sampled_actions) + 0.1 * sampled_actions
-sampled_values += np.random.normal(0, 0.1, len(sampled_actions))  # Add noise
+sampled_actions = np.array([1.5, 3.2, 4.2, 7.1, 8.5])
+# Construct values that climb toward the center to emphasize GP improvement
+sampled_values = np.array([0.3, 0.65, 1.05, 1.05, 0.35]) + np.random.normal(0, 0.03, len(sampled_actions))
 
 # Plot true function (background)
-ax2.plot(x, true_function, 'lightgray', linewidth=1, alpha=0.5, label='True Function')
+ax2.plot(x, true_function, 'lightgray', linewidth=1, alpha=0.5)
 
 # Plot sampled actions as discrete points
-ax2.scatter(sampled_actions, sampled_values, color='red', s=120, zorder=5, 
-           label='Sampled Actions', edgecolors='darkred', linewidth=2)
+sample_scatter = ax2.scatter(
+    sampled_actions,
+    sampled_values,
+    color=SAMPLE_COLOR,
+    s=150,
+    zorder=6,
+    label='Sampled Actions',
+    edgecolors='#4b120c',
+    linewidth=2.2,
+)
 
-# GP-based interpolation (smooth curve)
+sample_labels = ["a1", "a2", "a3", "b1", "b2"]
+for sx, sy, label in zip(sampled_actions, sampled_values, sample_labels):
+    ax2.text(
+        sx,
+        sy + 0.18,
+        label,
+        ha='center',
+        va='bottom',
+        fontsize=10,
+        color='#3c0500',
+        weight='bold',
+        bbox=dict(boxstyle="round,pad=0.2", facecolor="#ffe4d8", edgecolor="#c6684a", linewidth=0.8, alpha=0.85)
+    )
+
+for label, sx, sy in zip(sample_labels, sampled_actions, sampled_values):
+    tree_pos = first_layer_lookup.get(label)
+    if tree_pos is None:
+        continue
+    rad = 0.18 if label.startswith("a") else -0.22
+    conn = ConnectionPatch(
+        xyA=tree_pos,
+        coordsA=ax1.transData,
+        xyB=(sx, sy),
+        coordsB=ax2.transData,
+        color="#878b52ec",
+        linewidth=1.6,
+        linestyle=(0, (4, 4)),
+        alpha=0.7,
+        zorder=4.5,
+        clip_on=False,
+        connectionstyle=f"arc3,rad={rad}",
+        shrinkA=node_radius("first") * 0.8,
+        shrinkB=0.0,
+    )
+    fig.add_artist(conn)
+
+# GP-based interpolation (smoother GP posterior from sampled actions)
 gp_interp_x = np.linspace(1, 9, 200)
-gp_interp_y = 0.5 * np.sin(0.8 * gp_interp_x) + 0.3 * np.cos(1.2 * gp_interp_x) + 0.1 * gp_interp_x
-gp_interp_y += np.random.normal(0, 0.05, len(gp_interp_x))  # GP noise
+
+def se_kernel(xa, xb, length_scale=1.3, amplitude=1.0):
+    diff = xa[:, None] - xb[None, :]
+    return amplitude**2 * np.exp(-0.5 * (diff / length_scale) ** 2)
+
+noise_var = 0.02
+K = se_kernel(sampled_actions, sampled_actions) + noise_var * np.eye(len(sampled_actions))
+K_inv = np.linalg.inv(K)
+K_s = se_kernel(gp_interp_x, sampled_actions)
+gp_mean = K_s @ K_inv @ sampled_values
+cov = se_kernel(gp_interp_x, gp_interp_x) - K_s @ K_inv @ K_s.T
+gp_var = np.maximum(1e-6, np.diag(cov))
+gp_std = np.sqrt(gp_var) + 0.02
 
 # Plot GP interpolation
-ax2.plot(gp_interp_x, gp_interp_y, 'blue', linewidth=3, alpha=0.8, label='GP Interpolation')
+gp_line, = ax2.plot(gp_interp_x, gp_mean, color='#1f7a8c', linewidth=3.4, alpha=0.92, label='GP Posterior Mean')
 
-# Highlight a specific interpolated action
-chosen_action = 4.5
-chosen_value = 0.5 * np.sin(0.8 * chosen_action) + 0.3 * np.cos(1.2 * chosen_action) + 0.1 * chosen_action
-ax2.scatter([chosen_action], [chosen_value], color='green', s=150, zorder=6, 
-           label='Chosen Action', edgecolors='darkgreen', linewidth=3, marker='*')
+# Highlight best GP estimate (global maximum of posterior mean)
+best_idx = int(np.argmax(gp_mean))
+chosen_action = gp_interp_x[best_idx]
+chosen_value = gp_mean[best_idx]
+# ax2.axvline(chosen_action, color='#ffda44', linestyle='--', linewidth=1.8, alpha=0.75)
+ax2.fill_between(
+    [chosen_action - 0.15, chosen_action + 0.15],
+    chosen_value - 0.05,
+    chosen_value + 0.05,
+    color='#ffef9f',
+    alpha=0.35
+)
+best_marker = ax2.scatter(
+    [chosen_action],
+    [chosen_value],
+    color='#ffda44',
+    s=220,
+    zorder=7,
+    edgecolors='#8c6b00',
+    linewidth=2.5,
+    marker='*'
+)
 
 # Add GP uncertainty band
-gp_std = 0.1 + 0.05 * np.abs(np.sin(0.5 * gp_interp_x))
-ax2.fill_between(gp_interp_x, gp_interp_y - gp_std, gp_interp_y + gp_std, 
-                alpha=0.2, color='blue', label='GP Uncertainty')
-
-# Add text annotation
-ax2.text(6, 1.5, 'GP-based\nInterpolation', ha='center', va='center', 
-         fontsize=12, color='blue', weight='bold',
-         bbox=dict(boxstyle="round,pad=0.3", facecolor='lightblue', alpha=0.7))
+ax2.fill_between(
+    gp_interp_x,
+    gp_mean - gp_std,
+    gp_mean + gp_std,
+    alpha=0.18,
+    color='#7fc3d7',
+)
 
 ax2.set_xlabel('Action Space', fontsize=12)
 ax2.set_ylabel('Value', fontsize=12)
-ax2.set_title('(b) GP-based Action Interpolation', fontsize=14, weight='bold')
-ax2.legend(fontsize=10)
+
+ax2.set_ylim(y_lower+0.5, y_upper)
+ax2.legend(
+    [best_marker],
+    ['Best action'],
+    fontsize=10,
+    frameon=False,
+    loc='upper left'
+)
 ax2.grid(True, alpha=0.3)
-
-# =============================================================================
-# Subplot 3: Comparison with Existing Methods
-# =============================================================================
-ax3 = plt.subplot(2, 2, 4)
-
-# Show sampled vs interpolated actions
-x_sampled = np.array([1, 2, 3, 4, 5, 6, 7, 8, 9])
-y_sampled = np.array([0.2, 0.8, 0.6, 0.9, 0.4, 0.7, 0.3, 0.5, 0.1])
-
-x_interpolated = np.linspace(1, 9, 100)
-y_interpolated = 0.3 * np.sin(0.8 * x_interpolated) + 0.2 * np.cos(1.2 * x_interpolated) + 0.4
-
-# Plot sampled actions (existing methods)
-ax3.scatter(x_sampled, y_sampled, color='red', s=80, zorder=5, 
-           label='Sampled Actions\n(Existing Methods)', edgecolors='darkred', linewidth=2)
-
-# Plot interpolated actions (our method)
-ax3.plot(x_interpolated, y_interpolated, 'blue', linewidth=2, label='Interpolated Actions\n(Our Method)')
-
-# Highlight a specific interpolated and chosen action
-chosen_interp_action = 4.5
-chosen_interp_value = 0.3 * np.sin(0.8 * chosen_interp_action) + 0.2 * np.cos(1.2 * chosen_interp_action) + 0.4
-ax3.scatter([chosen_interp_action], [chosen_interp_value], color='green', s=150, zorder=6, 
-           label='Chosen Interpolated Action', edgecolors='darkgreen', linewidth=3, marker='*')
-
-# Highlight the difference
-ax3.annotate('Limited to\nsampled points', xy=(5, 0.4), xytext=(6.5, 0.7),
-            arrowprops=dict(arrowstyle='->', color='red', lw=2),
-            fontsize=10, ha='center', color='red')
-ax3.annotate('Can choose\ninterpolated actions', xy=(4.5, 0.5), xytext=(2.5, 0.8),
-            arrowprops=dict(arrowstyle='->', color='green', lw=2),
-            fontsize=10, ha='center', color='green')
-
-ax3.set_xlabel('Action Space', fontsize=12)
-ax3.set_ylabel('Value', fontsize=12)
-ax3.set_title('(c) Sampled vs Interpolated Actions', fontsize=14, weight='bold')
-ax3.legend(fontsize=10)
-ax3.grid(True, alpha=0.3)
 
 # =============================================================================
 # Overall Figure Settings
 # =============================================================================
-plt.suptitle('Figure 1: Continuous MCTS with Gaussian Process Aggregation', 
-             fontsize=18, weight='bold', y=0.95)
-
 plt.tight_layout()
-plt.subplots_adjust(top=0.9, hspace=0.3, wspace=0.3)
 
 # Save the figure
 plt.savefig('figure1_draft.png', dpi=300, bbox_inches='tight')

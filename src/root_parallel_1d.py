@@ -348,10 +348,10 @@ class RP(ABC):
 
         actions_train_scaled = scaler_actions.fit_transform(actions_train)
         values_train_scaled = scaler_values.fit_transform(values_train.reshape(-1, 1)).ravel()
-        kernel = ConstantKernel(constant_value=0.233**2) * RBF(length_scale=2.71) + WhiteKernel(noise_level=0.899)
-        # kernel = ConstantKernel(0.5, constant_value_bounds=(1e-3, 1e7)) * RBF(length_scale=2.5) # 0.5, 2.0 2.0 for single; 0.5, 4.0 4.0 for multi for lunar lander.
-        gpr = GaussianProcessRegressor(kernel=kernel, optimizer=None)
-        # gpr = GaussianProcessRegressor(kernel=kernel,alpha=0.1, optimizer=None)
+        # kernel = ConstantKernel(constant_value=0.233**2) * RBF(length_scale=2.71) + WhiteKernel(noise_level=0.899)
+        kernel = ConstantKernel(0.5, constant_value_bounds=(1e-3, 1e7)) * RBF(length_scale=2.5) # 0.5, 2.0 2.0 for single; 0.5, 4.0 4.0 for multi for lunar lander.
+        # gpr = GaussianProcessRegressor(kernel=kernel, optimizer=None)
+        gpr = GaussianProcessRegressor(kernel=kernel,alpha=0.1, optimizer=None)
         gpr.fit(actions_train_scaled, values_train_scaled)
         # print(gpr.kernel_)
 
@@ -364,8 +364,8 @@ class RP(ABC):
             return -y_pred[0]
         
         x0 = np.zeros(actions_train.shape[1])  
-        # bounds_orig = [(-2.0, 2.0)]
-        bounds_orig = [(-1.0, 1.0)]
+        bounds_orig = [(-2.0, 2.0)]
+        # bounds_orig = [(-1.0, 1.0)]
 
         bounds_scaled = []
         for i, (low, high) in enumerate(bounds_orig):
@@ -515,6 +515,82 @@ class RP(ABC):
         # print(f"best action: {best_actions[best_index]}")
         return float(best_actions[best_index].split('_')[1])
 
+    def gaussian_process_all_variation_ea(self, best_actions, all_root_stats, threshold=50):
+        threshold = int(self._algo_params.get("threshold", threshold))
+        state = all_root_stats[0]._state
+        actions_xy = []
+        q_values = []
+        data = []
+
+        for stats in all_root_stats:
+            enabled_actions = stats._enabled_actions
+            for action in enabled_actions:   # action is a string
+                action_str = action
+                if len(stats.get_action_values(action_str)) >= threshold:
+                    action = float(action_str.split('_')[1])
+                    actions_xy.append(action)
+                    q_values.append(stats.get_Q_val(action_str))
+        # GPR
+        actions_train = np.array(actions_xy).reshape(-1, 1) 
+        values_train = np.array(q_values)
+        
+        scaler_actions = StandardScaler()
+        scaler_values = StandardScaler()
+
+        actions_train_scaled = scaler_actions.fit_transform(actions_train)
+        values_train_scaled = scaler_values.fit_transform(values_train.reshape(-1, 1)).ravel()
+        # kernel = ConstantKernel(constant_value=0.233**2) * RBF(length_scale=2.71) + WhiteKernel(noise_level=0.899)
+        kernel = ConstantKernel(0.5, constant_value_bounds=(1e-3, 1e7)) * RBF(length_scale=2.5) # 0.5, 2.0 2.0 for single; 0.5, 4.0 4.0 for multi for lunar lander.
+        # gpr = GaussianProcessRegressor(kernel=kernel, optimizer=None)
+        gpr = GaussianProcessRegressor(kernel=kernel,alpha=0.1, optimizer=None)
+        gpr.fit(actions_train_scaled, values_train_scaled)
+        # print(gpr.kernel_)
+
+        def objective(x):
+            x = np.array(x).reshape(1, -1)  
+            y_pred = gpr.predict(x)
+            # the situation for considering the upper confidence bound.
+            # mean, std = gpr.predict(x, return_std=True)
+            # return -(mean[0] + 2.0 * std[0])
+            return -y_pred[0]
+        
+        x0 = np.zeros(actions_train.shape[1])  
+        bounds_orig = [(-2.0, 2.0)]
+        # bounds_orig = [(-1.0, 1.0)]
+
+        bounds_scaled = []
+        for i, (low, high) in enumerate(bounds_orig):
+            mean = scaler_actions.mean_[i]
+            scale = scaler_actions.scale_[i]
+            low_scaled = (low - mean) / scale
+            high_scaled = (high - mean) / scale
+            bounds_scaled.append((min(low_scaled, high_scaled), max(low_scaled, high_scaled)))
+        res = minimize(objective, x0=x0, bounds=bounds_scaled, method='L-BFGS-B')
+        x_opt_scaled = res.x
+        x_opt = scaler_actions.inverse_transform([x_opt_scaled])[0]
+        y_opt_pred_scaled = -res.fun
+        y_opt_pred = scaler_values.inverse_transform([[y_opt_pred_scaled]])[0, 0]
+
+        action_x = float(x_opt[0])
+        target_point = action_x
+
+        distances = np.linalg.norm(actions_train - target_point, axis=1)
+        nearest_idx = np.argmin(distances)
+        nearest_point = actions_train[nearest_idx]
+        action_vector = nearest_point.item()
+
+
+        # data.append({
+        #     'state': state,
+        #     'action': action_vector,
+        # })
+
+        # filename = 'gp_multi_var.csv'
+        # write_header = not os.path.exists(filename)
+        # df = pd.DataFrame(data)
+        # df.to_csv(filename, mode='a', header=write_header, index=False)
+        return action_vector
+
     @staticmethod
     def instantiate_and_run(leaf_parallel_uct_args, init_state, pw_trials: int):
         pw_uct = UCTPW(**leaf_parallel_uct_args)
@@ -544,7 +620,8 @@ class RP(ABC):
             7: self.gaussian_process_all,
             8: self.single_MCTS,
             9: self.gaussian_process_all_variation,  # Sparse GP version of GP all
-            10: self.gaussian_process_kissgp  # KISSGP-based GP
+            10: self.gaussian_process_kissgp,  # KISSGP-based GP
+            11: self.gaussian_process_all_variation_ea
         }
 
         inference_start = time.perf_counter()
@@ -755,6 +832,8 @@ def algo_name(algo: int) -> str:
         return "GP All Variation"
     if algo == 10:
         return "GP KISSGP"
+    if algo == 11:
+        return "GP All Variation ea"
     return f"Algo {algo}"
 
 def parse_overrides(kvs: List[str]) -> Dict[str, Any]:

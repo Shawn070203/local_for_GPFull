@@ -164,12 +164,12 @@ class RP(ABC):
                 value = stats.get_Q_val(action)
 
                 # # For random teleporter env.
-                # r = float(action_str.split('_')[1])
-                # theta = float(action_str.split('_')[2])
-                # action = [float(r * np.cos(theta)), float(r * np.sin(theta))]
+                r = float(action_str.split('_')[1])
+                theta = float(action_str.split('_')[2])
+                action = [float(r * np.cos(theta)), float(r * np.sin(theta))]
 
                 # For lunar lander env.
-                action = [float(action_str.split('_')[1]), float(action_str.split('_')[2])]
+                # action = [float(action_str.split('_')[1]), float(action_str.split('_')[2])]
 
         #         data.append({
         #             'state': state,
@@ -191,10 +191,10 @@ class RP(ABC):
         visit_counts = np.array(visit_counts)
         # calculate similarity
         # For random teleporter env.
-        # K = np.exp(-gamma * (actions_vector[:, np.newaxis, 0]**2 + actions_vector[:, 0]**2 - 2 * actions_vector[:, np.newaxis, 0] * actions_vector[:, 0] * np.cos(actions_vector[:, np.newaxis, 1] - actions_vector[:, 1])))
+        K = np.exp(-gamma * (actions_vector[:, np.newaxis, 0]**2 + actions_vector[:, 0]**2 - 2 * actions_vector[:, np.newaxis, 0] * actions_vector[:, 0] * np.cos(actions_vector[:, np.newaxis, 1] - actions_vector[:, 1])))
 
         # For lunar_lander env.
-        K = np.exp(-gamma * np.linalg.norm(actions_vector[:, np.newaxis] - actions_vector, axis=2) ** 2)
+        # K = np.exp(-gamma * np.linalg.norm(actions_vector[:, np.newaxis] - actions_vector, axis=2) ** 2)
 
         # print(f"K: {K}")
         N_sim = visit_counts + np.sum(K * visit_counts, axis=1) - np.diag(K) * visit_counts
@@ -477,15 +477,15 @@ class RP(ABC):
                     q_values.append(stats.get_Q_val(action))
 
                     # For random teleporter env. Record data.
-                    r = float(action_str.split('_')[1])
-                    theta = float(action_str.split('_')[2])
-                    action = [float(r * np.cos(theta)), float(r * np.sin(theta))]
-                    actions_xy.append(action)
+                    # r = float(action_str.split('_')[1])
+                    # theta = float(action_str.split('_')[2])
+                    # action = [float(r * np.cos(theta)), float(r * np.sin(theta))]
+                    # actions_xy.append(action)
 
 
                     # For lunar lander env.
-                    # action = [float(action_str.split('_')[1]), float(action_str.split('_')[2])]
-                    # actions_xy.append(action)
+                    action = [float(action_str.split('_')[1]), float(action_str.split('_')[2])]
+                    actions_xy.append(action)
 
         # GPR
         actions_train = np.array(actions_xy)
@@ -497,8 +497,8 @@ class RP(ABC):
         actions_train_scaled = scaler_actions.fit_transform(actions_train)
         values_train_scaled = scaler_values.fit_transform(values_train.reshape(-1, 1)).ravel()
         # print("y_train_scaled:", y_train_scaled)
-        # kernel = ConstantKernel(constant_value=0.233**2) * RBF(length_scale=2.71) + WhiteKernel(noise_level=0.899)
-        kernel = ConstantKernel(constant_value=0.533**2) * RBF(length_scale=2.61) + WhiteKernel(noise_level=0.899)
+        kernel = ConstantKernel(constant_value=0.233**2) * RBF(length_scale=2.71) + WhiteKernel(noise_level=0.899)
+        # kernel = ConstantKernel(constant_value=0.533**2) * RBF(length_scale=2.61) + WhiteKernel(noise_level=0.899)
         # kernel = ConstantKernel(1.0, (1e-3, 1e3)) * RBF(1.0, (1e-2, 1e2)) + WhiteKernel(noise_level=1.0, noise_level_bounds=(1e-5, 1e1))
         gpr = GaussianProcessRegressor(kernel=kernel, optimizer=None)
         # gpr = GaussianProcessRegressor(kernel=kernel)
@@ -507,70 +507,70 @@ class RP(ABC):
         gpr.fit(actions_train_scaled, values_train_scaled)
         # print(gpr.kernel_)
 
-        def objective_polar(params):
-            r_scaled, theta = params  # r 用 scaled, θ 保持原始值
+        # def objective_polar(params):
+        #     r_scaled, theta = params  # r 用 scaled, θ 保持原始值
 
-            r = r_scaled * scale_r + mean_r
+        #     r = r_scaled * scale_r + mean_r
 
-            x = r * np.cos(theta)
-            y = r * np.sin(theta)
+        #     x = r * np.cos(theta)
+        #     y = r * np.sin(theta)
 
-            xy_scaled = (np.array([[x, y]]) - scaler_actions.mean_) / scaler_actions.scale_
-            y_pred = gpr.predict(xy_scaled)
-            return -y_pred[0] 
+        #     xy_scaled = (np.array([[x, y]]) - scaler_actions.mean_) / scaler_actions.scale_
+        #     y_pred = gpr.predict(xy_scaled)
+        #     return -y_pred[0] 
         
-        x0 = [2.0, np.pi/2]  
-        # for random telepoter env.
-        # bounds_orig = [(0, 5), (0, np.pi)]
-        bounds_orig = [(0, max_action_dist), (0, np.pi)]
-        # 计算 magnitude 的统计信息
-        magnitudes = np.sqrt(actions_train[:, 0]**2 + actions_train[:, 1]**2)
-        mean_r = np.mean(magnitudes)
-        scale_r = np.std(magnitudes)
-        low_scaled = (bounds_orig[0][0] - mean_r) / scale_r
-        high_scaled = (bounds_orig[0][1] - mean_r) / scale_r
-        bounds_scaled = [(min(low_scaled, high_scaled), max(low_scaled, high_scaled)),  # 对 r
-                        bounds_orig[1]] 
-        x0_scaled = [(x0[0] - mean_r) / scale_r, x0[1]]
-        res = minimize(objective_polar, x0=x0_scaled, bounds=bounds_scaled, method='L-BFGS-B')
-        r_opt_scaled, theta_opt = res.x
-        r_opt = r_opt_scaled * scale_r + mean_r  # 反归一化
-        x_opt = r_opt * np.cos(theta_opt)
-        y_opt = r_opt * np.sin(theta_opt)
-        action_x, action_y = float(x_opt), float(y_opt)
-        magnitude = np.sqrt(action_x**2 + action_y**2)
-        delta = np.arctan2(action_y, action_x)
-        action_vector = np.array([magnitude, delta])
+        # x0 = [2.0, np.pi/2]  
+        # # for random telepoter env.
+        # # bounds_orig = [(0, 5), (0, np.pi)]
+        # bounds_orig = [(0, max_action_dist), (0, np.pi)]
+        # # 计算 magnitude 的统计信息
+        # magnitudes = np.sqrt(actions_train[:, 0]**2 + actions_train[:, 1]**2)
+        # mean_r = np.mean(magnitudes)
+        # scale_r = np.std(magnitudes)
+        # low_scaled = (bounds_orig[0][0] - mean_r) / scale_r
+        # high_scaled = (bounds_orig[0][1] - mean_r) / scale_r
+        # bounds_scaled = [(min(low_scaled, high_scaled), max(low_scaled, high_scaled)),  # 对 r
+        #                 bounds_orig[1]] 
+        # x0_scaled = [(x0[0] - mean_r) / scale_r, x0[1]]
+        # res = minimize(objective_polar, x0=x0_scaled, bounds=bounds_scaled, method='L-BFGS-B')
+        # r_opt_scaled, theta_opt = res.x
+        # r_opt = r_opt_scaled * scale_r + mean_r  # 反归一化
+        # x_opt = r_opt * np.cos(theta_opt)
+        # y_opt = r_opt * np.sin(theta_opt)
+        # action_x, action_y = float(x_opt), float(y_opt)
+        # magnitude = np.sqrt(action_x**2 + action_y**2)
+        # delta = np.arctan2(action_y, action_x)
+        # action_vector = np.array([magnitude, delta])
 
 
         # for lunar lander env.
-        # def objective(x):
-        #     x = np.array(x).reshape(1, -1)  
-        #     y_pred = gpr.predict(x)
-        #     # the situation for considering the upper confidence bound.
-        #     # mean, std = gpr.predict(x, return_std=True)
-        #     # return -(mean[0] + 2.0 * std[0])
-        #     return -y_pred[0]
-        # x0 = [0, 0]
-        # bounds_orig = [(-1, 1), (-1, 1)]
-        # bounds_scaled = []
-        # for i, (low, high) in enumerate(bounds_orig):
-        #     mean = scaler_actions.mean_[i]
-        #     # print("mean:", mean)
-        #     scale = scaler_actions.scale_[i]
-        #     # print("scale:", scale)
-        #     low_scaled = (low - mean) / scale
-        #     high_scaled = (high - mean) / scale
-        #     bounds_scaled.append((min(low_scaled, high_scaled), max(low_scaled, high_scaled)))
-        # res = minimize(objective, x0=x0, bounds=bounds_scaled, method='L-BFGS-B')
-        # x_opt_scaled = res.x
-        # x_opt = scaler_actions.inverse_transform([x_opt_scaled])[0]
-        # y_opt_pred_scaled = -res.fun
-        # y_opt_pred = scaler_values.inverse_transform([[y_opt_pred_scaled]])[0, 0]
-        # # print("choosen action:", x_opt)
+        def objective(x):
+            x = np.array(x).reshape(1, -1)  
+            y_pred = gpr.predict(x)
+            # the situation for considering the upper confidence bound.
+            # mean, std = gpr.predict(x, return_std=True)
+            # return -(mean[0] + 2.0 * std[0])
+            return -y_pred[0]
+        x0 = [0, 0]
+        bounds_orig = [(-1, 1), (-1, 1)]
+        bounds_scaled = []
+        for i, (low, high) in enumerate(bounds_orig):
+            mean = scaler_actions.mean_[i]
+            # print("mean:", mean)
+            scale = scaler_actions.scale_[i]
+            # print("scale:", scale)
+            low_scaled = (low - mean) / scale
+            high_scaled = (high - mean) / scale
+            bounds_scaled.append((min(low_scaled, high_scaled), max(low_scaled, high_scaled)))
+        res = minimize(objective, x0=x0, bounds=bounds_scaled, method='L-BFGS-B')
+        x_opt_scaled = res.x
+        x_opt = scaler_actions.inverse_transform([x_opt_scaled])[0]
+        y_opt_pred_scaled = -res.fun
+        y_opt_pred = scaler_values.inverse_transform([[y_opt_pred_scaled]])[0, 0]
+        # print("choosen action:", x_opt)
 
-        # action_x, action_y = float(x_opt[0]), float(x_opt[1])
-        # action_vector = np.array([action_x, action_y]) 
+        action_x, action_y = float(x_opt[0]), float(x_opt[1])
+        action_vector = np.array([action_x, action_y]) 
 
         # print(f"action_vector: {action_vector}")
         # data.append({
@@ -707,6 +707,139 @@ class RP(ABC):
         # print(f"best action: {best_actions[best_index]}")
         return np.array([float(best_actions[best_index].split('_')[1]), float(best_actions[best_index].split('_')[2])])
 
+    def gaussian_process_all_variation_ea(self, best_actions, all_root_stats):
+        threshold = int(self._algo_params.get("threshold", 1))  # Note: original default was 1, but root_parallel_1d uses threshold=50
+        max_action_dist = float(self._algo_params.get("max_action_dist", 5.0))
+        state = all_root_stats[0]._state
+        actions_xy = []
+        q_values = []
+        action_values = []
+
+        data = []
+        # all actions.
+        for stats in all_root_stats:
+            enabled_actions = stats._enabled_actions
+            for action in enabled_actions:   # action is a string
+                action_str = action
+                if len(stats.get_action_values(action_str)) >= threshold:
+                    q_values.append(stats.get_Q_val(action))
+
+                    # # For random teleporter env. Record data.
+                    r = float(action_str.split('_')[1])
+                    theta = float(action_str.split('_')[2])
+                    action = [float(r * np.cos(theta)), float(r * np.sin(theta))]
+                    actions_xy.append(action)
+
+
+                    # For lunar lander env.
+                    # action = [float(action_str.split('_')[1]), float(action_str.split('_')[2])]
+                    # actions_xy.append(action)
+
+        # GPR
+        actions_train = np.array(actions_xy)
+        values_train = np.array(q_values)
+        
+        scaler_actions = StandardScaler()
+        scaler_values = StandardScaler()
+
+        actions_train_scaled = scaler_actions.fit_transform(actions_train)
+        values_train_scaled = scaler_values.fit_transform(values_train.reshape(-1, 1)).ravel()
+        # print("y_train_scaled:", y_train_scaled)
+        # kernel = ConstantKernel(constant_value=0.233**2) * RBF(length_scale=2.71) + WhiteKernel(noise_level=0.899)
+        kernel = ConstantKernel(constant_value=0.533**2) * RBF(length_scale=2.61) + WhiteKernel(noise_level=0.899)
+        # kernel = ConstantKernel(1.0, (1e-3, 1e3)) * RBF(1.0, (1e-2, 1e2)) + WhiteKernel(noise_level=1.0, noise_level_bounds=(1e-5, 1e1))
+        gpr = GaussianProcessRegressor(kernel=kernel, optimizer=None)
+        # gpr = GaussianProcessRegressor(kernel=kernel)
+        # gpr = GaussianProcessRegressor(kernel=kernel,alpha=0.1, optimizer=None)
+        # gpr.fit(X_train, y_train)
+        gpr.fit(actions_train_scaled, values_train_scaled)
+        # print(gpr.kernel_)
+
+        def objective_polar(params):
+            r_scaled, theta = params  # r 用 scaled, θ 保持原始值
+
+            r = r_scaled * scale_r + mean_r
+
+            x = r * np.cos(theta)
+            y = r * np.sin(theta)
+
+            xy_scaled = (np.array([[x, y]]) - scaler_actions.mean_) / scaler_actions.scale_
+            y_pred = gpr.predict(xy_scaled)
+            return -y_pred[0] 
+        
+        x0 = [2.0, np.pi/2]  
+        # for random telepoter env.
+        bounds_orig = [(0, max_action_dist), (0, np.pi)]
+        # 计算 magnitude 的统计信息
+        magnitudes = np.sqrt(actions_train[:, 0]**2 + actions_train[:, 1]**2)
+        mean_r = np.mean(magnitudes)
+        scale_r = np.std(magnitudes)
+        low_scaled = (bounds_orig[0][0] - mean_r) / scale_r
+        high_scaled = (bounds_orig[0][1] - mean_r) / scale_r
+        bounds_scaled = [(min(low_scaled, high_scaled), max(low_scaled, high_scaled)),  # 对 r
+                        bounds_orig[1]] 
+        x0_scaled = [(x0[0] - mean_r) / scale_r, x0[1]]
+        res = minimize(objective_polar, x0=x0_scaled, bounds=bounds_scaled, method='L-BFGS-B')
+        r_opt_scaled, theta_opt = res.x
+        r_opt = r_opt_scaled * scale_r + mean_r  # 反归一化
+        x_opt = r_opt * np.cos(theta_opt)
+        y_opt = r_opt * np.sin(theta_opt)
+        action_x, action_y = float(x_opt), float(y_opt)
+        target_point = np.array([action_x, action_y])
+        # print("choosen action:", x_opt)
+
+        # for lunar lander env.
+        # def objective(x):
+        #     x = np.array(x).reshape(1, -1)  
+        #     y_pred = gpr.predict(x)
+        #     # the situation for considering the upper confidence bound.
+        #     # mean, std = gpr.predict(x, return_std=True)
+        #     # return -(mean[0] + 2.0 * std[0])
+        #     return -y_pred[0]
+        # x0 = [0, 0]
+        # bounds_orig = [(-1, 1), (-1, 1)]
+        # bounds_scaled = []
+        # for i, (low, high) in enumerate(bounds_orig):
+        #     mean = scaler_actions.mean_[i]
+        #     # print("mean:", mean)
+        #     scale = scaler_actions.scale_[i]
+        #     # print("scale:", scale)
+        #     low_scaled = (low - mean) / scale
+        #     high_scaled = (high - mean) / scale
+        #     bounds_scaled.append((min(low_scaled, high_scaled), max(low_scaled, high_scaled)))
+        # res = minimize(objective, x0=x0, bounds=bounds_scaled, method='L-BFGS-B')
+        # x_opt_scaled = res.x
+        # x_opt = scaler_actions.inverse_transform([x_opt_scaled])[0]
+        # y_opt_pred_scaled = -res.fun
+        # y_opt_pred = scaler_values.inverse_transform([[y_opt_pred_scaled]])[0, 0]
+        # # print("choosen action:", x_opt)
+
+        # action_x, action_y = float(x_opt[0]), float(x_opt[1])
+        # target_point = np.array([action_x, action_y]) 
+
+        # Case for choosing the nearest legal action.
+        distances = np.linalg.norm(actions_train - target_point, axis=1)
+        nearest_idx = np.argmin(distances)
+        nearest_point = actions_train[nearest_idx]
+        action_vector = np.array([float(nearest_point[0]), float(nearest_point[1])])
+        # print(f"nearest_point: {nearest_point}\n")
+        
+        # For random teleporter env.
+        magnitude = np.sqrt(nearest_point[0]**2 + nearest_point[1]**2)
+        delta = np.arctan2(nearest_point[1], nearest_point[0])
+        action_vector = np.array([magnitude, delta])
+
+        # print(f"action_vector: {action_vector}")
+        # data.append({
+        #     'state': state,
+        #     'action': action_vector,
+        # })
+        # filename = 'gp_multi.csv'
+        # write_header = not os.path.exists(filename)
+        # df = pd.DataFrame(data)
+        # df.to_csv(filename, mode='a', header=write_header, index=False)
+        return action_vector
+
     @staticmethod
     def instantiate_and_run(leaf_parallel_uct_args, init_state, pw_trials: int):
         pw_uct = UCTPW(**leaf_parallel_uct_args)
@@ -737,7 +870,8 @@ class RP(ABC):
             7: self.gaussian_process_all,
             8: self.single_MCTS,
             9: self.gaussian_process_all_variation,  # Sparse GP version of GP all
-            10: self.gaussian_process_kissgp  # KISSGP-based GP
+            10: self.gaussian_process_kissgp,  # KISSGP-based GP
+            11: self.gaussian_process_all_variation_ea
         }
 
         inference_start = time.perf_counter()
@@ -1015,6 +1149,8 @@ def algo_name(algo: int) -> str:
         return "GP All Variation"
     if algo == 10:
         return "GP KISSGP"
+    if algo == 11:
+        return "GP All Variation ea"
     return f"Algo {algo}"
 
 def parse_overrides(kvs: List[str]) -> Dict[str, Any]:

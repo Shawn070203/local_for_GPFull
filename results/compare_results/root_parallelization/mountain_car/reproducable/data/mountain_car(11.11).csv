@@ -45,3 +45,4 @@ trial,algorithm,success_rate,results,average_inference_time,average_trial_time
 960,Single MCTS(8x),1.0,"[123, 121, 125, 127, 115, 123, 121, 120, 111, 120, 123, 124, 122, 124, 124, 121, 121, 118, 122, 125, 118, 122, 118, 125, 126, 119, 126, 123, 118, 117]",0.0012529836001400933,173.14735026079998
 120,GP All Variation ea,1.0,"[96, 103, 103, 104, 98, 105, 103, 104, 96, 97, 101, 107, 97, 97, 106, 108, 98, 103, 98, 101, 104, 104, 103, 101, 105, 99, 104, 101, 105, 107]",2.1466194221993646,77.1568180812667
 
+average action agreement between GP All Variation ea and max (in mid trial number case): 0.0289

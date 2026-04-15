@@ -44,3 +44,5 @@ r,trial,algorithm,success_rate,results,average_inference_time,average_trial_time
 15,136,Similarity Merge,1.0,"[29, 30, 31, 31, 29, 30, 30, 31, 29, 29, 30, 30, 29, 30, 30, 30, 30, 31, 31, 30]",0.033289862999936304,13.370701699199708
 15,960,Single MCTS(8x),1.0,"[32, 34, 36, 37, 35, 35, 40, 37, 34, 40, 35, 38, 33, 33, 36, 37, 38, 38, 39, 38]",0.0006533721000323567,15.1493557186001
 15,120,GP All Variation ea,1.0,"[28, 28, 29, 30, 29, 28, 30, 29, 30, 30, 30, 30, 29, 29, 28, 29, 29, 28, 28, 27]",1.4473205846999462,17.589629646000095
+
+average action agreement between GP All Variation ea and max (in mid trial number case): 0.1001

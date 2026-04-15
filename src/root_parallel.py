@@ -70,6 +70,9 @@ class RP(ABC):
             self._uct_overrides = uct_overrides or {}
             self._algo_params = algo_params or {}
             self._pw_trials = pw_trials
+        # counters for comparing GP-ea vs Max Merge per trajectory
+            self._ea_max_match_steps = 0
+            self._ea_total_steps = 0
 
 
         
@@ -725,15 +728,15 @@ class RP(ABC):
                     q_values.append(stats.get_Q_val(action))
 
                     # # For random teleporter env. Record data.
-                    r = float(action_str.split('_')[1])
-                    theta = float(action_str.split('_')[2])
-                    action = [float(r * np.cos(theta)), float(r * np.sin(theta))]
-                    actions_xy.append(action)
+                    # r = float(action_str.split('_')[1])
+                    # theta = float(action_str.split('_')[2])
+                    # action = [float(r * np.cos(theta)), float(r * np.sin(theta))]
+                    # actions_xy.append(action)
 
 
                     # For lunar lander env.
-                    # action = [float(action_str.split('_')[1]), float(action_str.split('_')[2])]
-                    # actions_xy.append(action)
+                    action = [float(action_str.split('_')[1]), float(action_str.split('_')[2])]
+                    actions_xy.append(action)
 
         # GPR
         actions_train = np.array(actions_xy)
@@ -745,8 +748,8 @@ class RP(ABC):
         actions_train_scaled = scaler_actions.fit_transform(actions_train)
         values_train_scaled = scaler_values.fit_transform(values_train.reshape(-1, 1)).ravel()
         # print("y_train_scaled:", y_train_scaled)
-        # kernel = ConstantKernel(constant_value=0.233**2) * RBF(length_scale=2.71) + WhiteKernel(noise_level=0.899)
-        kernel = ConstantKernel(constant_value=0.533**2) * RBF(length_scale=2.61) + WhiteKernel(noise_level=0.899)
+        kernel = ConstantKernel(constant_value=0.233**2) * RBF(length_scale=2.71) + WhiteKernel(noise_level=0.899)
+        # kernel = ConstantKernel(constant_value=0.533**2) * RBF(length_scale=2.61) + WhiteKernel(noise_level=0.899)
         # kernel = ConstantKernel(1.0, (1e-3, 1e3)) * RBF(1.0, (1e-2, 1e2)) + WhiteKernel(noise_level=1.0, noise_level_bounds=(1e-5, 1e1))
         gpr = GaussianProcessRegressor(kernel=kernel, optimizer=None)
         # gpr = GaussianProcessRegressor(kernel=kernel)
@@ -755,67 +758,67 @@ class RP(ABC):
         gpr.fit(actions_train_scaled, values_train_scaled)
         # print(gpr.kernel_)
 
-        def objective_polar(params):
-            r_scaled, theta = params  # r 用 scaled, θ 保持原始值
+        # def objective_polar(params):
+        #     r_scaled, theta = params  # r 用 scaled, θ 保持原始值
 
-            r = r_scaled * scale_r + mean_r
+        #     r = r_scaled * scale_r + mean_r
 
-            x = r * np.cos(theta)
-            y = r * np.sin(theta)
+        #     x = r * np.cos(theta)
+        #     y = r * np.sin(theta)
 
-            xy_scaled = (np.array([[x, y]]) - scaler_actions.mean_) / scaler_actions.scale_
-            y_pred = gpr.predict(xy_scaled)
-            return -y_pred[0] 
+        #     xy_scaled = (np.array([[x, y]]) - scaler_actions.mean_) / scaler_actions.scale_
+        #     y_pred = gpr.predict(xy_scaled)
+        #     return -y_pred[0] 
         
-        x0 = [2.0, np.pi/2]  
-        # for random telepoter env.
-        bounds_orig = [(0, max_action_dist), (0, np.pi)]
-        # 计算 magnitude 的统计信息
-        magnitudes = np.sqrt(actions_train[:, 0]**2 + actions_train[:, 1]**2)
-        mean_r = np.mean(magnitudes)
-        scale_r = np.std(magnitudes)
-        low_scaled = (bounds_orig[0][0] - mean_r) / scale_r
-        high_scaled = (bounds_orig[0][1] - mean_r) / scale_r
-        bounds_scaled = [(min(low_scaled, high_scaled), max(low_scaled, high_scaled)),  # 对 r
-                        bounds_orig[1]] 
-        x0_scaled = [(x0[0] - mean_r) / scale_r, x0[1]]
-        res = minimize(objective_polar, x0=x0_scaled, bounds=bounds_scaled, method='L-BFGS-B')
-        r_opt_scaled, theta_opt = res.x
-        r_opt = r_opt_scaled * scale_r + mean_r  # 反归一化
-        x_opt = r_opt * np.cos(theta_opt)
-        y_opt = r_opt * np.sin(theta_opt)
-        action_x, action_y = float(x_opt), float(y_opt)
-        target_point = np.array([action_x, action_y])
+        # x0 = [2.0, np.pi/2]  
+        # # for random telepoter env.
+        # bounds_orig = [(0, max_action_dist), (0, np.pi)]
+        # # 计算 magnitude 的统计信息
+        # magnitudes = np.sqrt(actions_train[:, 0]**2 + actions_train[:, 1]**2)
+        # mean_r = np.mean(magnitudes)
+        # scale_r = np.std(magnitudes)
+        # low_scaled = (bounds_orig[0][0] - mean_r) / scale_r
+        # high_scaled = (bounds_orig[0][1] - mean_r) / scale_r
+        # bounds_scaled = [(min(low_scaled, high_scaled), max(low_scaled, high_scaled)),  # 对 r
+        #                 bounds_orig[1]] 
+        # x0_scaled = [(x0[0] - mean_r) / scale_r, x0[1]]
+        # res = minimize(objective_polar, x0=x0_scaled, bounds=bounds_scaled, method='L-BFGS-B')
+        # r_opt_scaled, theta_opt = res.x
+        # r_opt = r_opt_scaled * scale_r + mean_r  # 反归一化
+        # x_opt = r_opt * np.cos(theta_opt)
+        # y_opt = r_opt * np.sin(theta_opt)
+        # action_x, action_y = float(x_opt), float(y_opt)
+        # target_point = np.array([action_x, action_y])
         # print("choosen action:", x_opt)
 
         # for lunar lander env.
-        # def objective(x):
-        #     x = np.array(x).reshape(1, -1)  
-        #     y_pred = gpr.predict(x)
-        #     # the situation for considering the upper confidence bound.
-        #     # mean, std = gpr.predict(x, return_std=True)
-        #     # return -(mean[0] + 2.0 * std[0])
-        #     return -y_pred[0]
-        # x0 = [0, 0]
-        # bounds_orig = [(-1, 1), (-1, 1)]
-        # bounds_scaled = []
-        # for i, (low, high) in enumerate(bounds_orig):
-        #     mean = scaler_actions.mean_[i]
-        #     # print("mean:", mean)
-        #     scale = scaler_actions.scale_[i]
-        #     # print("scale:", scale)
-        #     low_scaled = (low - mean) / scale
-        #     high_scaled = (high - mean) / scale
-        #     bounds_scaled.append((min(low_scaled, high_scaled), max(low_scaled, high_scaled)))
-        # res = minimize(objective, x0=x0, bounds=bounds_scaled, method='L-BFGS-B')
-        # x_opt_scaled = res.x
-        # x_opt = scaler_actions.inverse_transform([x_opt_scaled])[0]
-        # y_opt_pred_scaled = -res.fun
-        # y_opt_pred = scaler_values.inverse_transform([[y_opt_pred_scaled]])[0, 0]
-        # # print("choosen action:", x_opt)
+        def objective(x):
+            x = np.array(x).reshape(1, -1)  
+            y_pred = gpr.predict(x)
+            # the situation for considering the upper confidence bound.
+            # mean, std = gpr.predict(x, return_std=True)
+            # return -(mean[0] + 2.0 * std[0])
+            return -y_pred[0]
+        x0 = [0, 0]
+        bounds_orig = [(-1, 1), (-1, 1)]
+        bounds_scaled = []
+        for i, (low, high) in enumerate(bounds_orig):
+            mean = scaler_actions.mean_[i]
+            # print("mean:", mean)
+            scale = scaler_actions.scale_[i]
+            # print("scale:", scale)
+            low_scaled = (low - mean) / scale
+            high_scaled = (high - mean) / scale
+            bounds_scaled.append((min(low_scaled, high_scaled), max(low_scaled, high_scaled)))
+        res = minimize(objective, x0=x0, bounds=bounds_scaled, method='L-BFGS-B')
+        x_opt_scaled = res.x
+        x_opt = scaler_actions.inverse_transform([x_opt_scaled])[0]
+        y_opt_pred_scaled = -res.fun
+        y_opt_pred = scaler_values.inverse_transform([[y_opt_pred_scaled]])[0, 0]
+        # print("choosen action:", x_opt)
 
-        # action_x, action_y = float(x_opt[0]), float(x_opt[1])
-        # target_point = np.array([action_x, action_y]) 
+        action_x, action_y = float(x_opt[0]), float(x_opt[1])
+        target_point = np.array([action_x, action_y]) 
 
         # Case for choosing the nearest legal action.
         distances = np.linalg.norm(actions_train - target_point, axis=1)
@@ -825,9 +828,15 @@ class RP(ABC):
         # print(f"nearest_point: {nearest_point}\n")
         
         # For random teleporter env.
-        magnitude = np.sqrt(nearest_point[0]**2 + nearest_point[1]**2)
-        delta = np.arctan2(nearest_point[1], nearest_point[0])
-        action_vector = np.array([magnitude, delta])
+        # magnitude = np.sqrt(nearest_point[0]**2 + nearest_point[1]**2)
+        # delta = np.arctan2(nearest_point[1], nearest_point[0])
+        # action_vector = np.array([magnitude, delta])
+
+        # compare with max_merge action from the same data
+
+        # 仅计算 max_action；比较统计在 run() 中统一执行，避免重复计数
+        max_action = self.max_merge(best_actions, all_root_stats)
+
 
         # print(f"action_vector: {action_vector}")
         # data.append({
@@ -876,10 +885,15 @@ class RP(ABC):
 
         inference_start = time.perf_counter()
         best_action = swich[self._algorithm](best_actions, all_root_stats)
+        # 额外计算 max_merge 的动作以供 run() 每步比较使用
+        try:
+            max_action = self.max_merge(best_actions, all_root_stats)
+        except Exception:
+            max_action = None
         inference_end = time.perf_counter()
         inference_time = inference_end - inference_start
 
-        return best_action, inference_time
+        return best_action, inference_time, max_action
     @abstractmethod
     def create_uctpw_args_all(self):
         pass
@@ -951,10 +965,10 @@ class noisy_teleporter_RP(RP):
         action_xy = (action_vector[0] * np.cos(action_vector[1]), action_vector[0] * np.sin(action_vector[1]))
         new_state = State({"x": current_state["x"] + action_xy[0], "y": current_state["y"] + action_xy[1]})
         # apply corridor current. narrow 0.5     wide 2
-        # if -2 < new_state["x"] and new_state["x"] < 2:
-        #     new_state = State({"x": current_state["x"] + action_xy[0], "y": current_state["y"] + action_xy[1] + abs((current_state["x"] + action_xy[0])) / 2})
-        # else:
-        #     new_state = State({"x": current_state["x"] + action_xy[0], "y": current_state["y"] + action_xy[1] - abs((current_state["x"] + action_xy[0])) / 8})
+        if -0.5 < new_state["x"] and new_state["x"] < 0.5:
+            new_state = State({"x": current_state["x"] + action_xy[0], "y": current_state["y"] + action_xy[1] + abs((current_state["x"] + action_xy[0])) / 2})
+        else:
+            new_state = State({"x": current_state["x"] + action_xy[0], "y": current_state["y"] + action_xy[1] - abs((current_state["x"] + action_xy[0])) / 8})
         return new_state
 
     def run(self):
@@ -963,14 +977,24 @@ class noisy_teleporter_RP(RP):
         # Record time usage for inference.
         inference_time = 0.0
         trial_start = time.perf_counter()
+        # reset EA vs Max counters for this trajectory
+        self._ea_max_match_steps = 0
+        self._ea_total_steps = 0
         while time_limit > 0:
             at_goal = self._goal_prop.cond.check_cond_sat(None, current_state)
             at_dead_end = self._dead_end_prop.cond.check_cond_sat(None, current_state)
             if at_goal or at_dead_end:
                 self._path.append((current_state, (0, 0)))
                 break
-            best_action, inference_time_step = self.choose_action(current_state)
+            best_action, inference_time_step, max_action = self.choose_action(current_state)
             inference_time += inference_time_step
+            # 先记录动作匹配结果，但只在该步被计入 total_steps 时累加计数
+            matched_this_step = False
+            try:
+                if max_action is not None and np.allclose(best_action, max_action, atol=1e-6):
+                    matched_this_step = True
+            except Exception:
+                matched_this_step = False
             self._path.append((current_state, best_action))
             current_state = self.move_state(best_action, current_state)
             # not adding limit to the actions.
@@ -980,11 +1004,21 @@ class noisy_teleporter_RP(RP):
             distance = ((current_state_x - self._goal[0])**2 + (current_state_y - self._goal[1])**2)**0.5
             if distance > (self._radius):
                 time_limit -= 1
+                # 仅当 step 被计入 total_steps 时再更新 EA 统计，保持与 result 对齐
+                self._ea_total_steps += 1
+                if matched_this_step:
+                    self._ea_max_match_steps += 1
         total_steps = self._time - time_limit
         # print(f"Total steps: {total_steps}")
         # visualize_path(self._path, self._start[0], self._start[1], self._goal[0], self._goal[1], self._radius, get_position)
         trial_end = time.perf_counter()
         trial_time = trial_end - trial_start
+        # report EA vs Max match percentage
+        if self._ea_total_steps > 0:
+            pct = self._ea_max_match_steps / self._ea_total_steps
+            print(f"EA vs Max match: {self._ea_max_match_steps}/{self._ea_total_steps} ({pct:.2f})")
+        else:
+            print("EA vs Max match: no comparisons made this trajectory")
         # print(f"Inference time: {inference_time:.2f} seconds")
         # print(f"Trial time: {trial_time:.2f} seconds\n")
         # add "at_goal" to make sure the format is the same.
@@ -1049,14 +1083,24 @@ class lunar_lander_RP(RP):
         time_limit = self._time
         inference_time = 0.0
         trial_start = time.perf_counter()
+        # reset EA vs Max counters for this trajectory
+        self._ea_max_match_steps = 0
+        self._ea_total_steps = 0
         while time_limit > 0:
             at_goal = self._goal_prop.cond.check_cond_sat(None, current_state)
             at_dead_end = self._dead_end_prop.cond.check_cond_sat(None, current_state)
             if at_goal or at_dead_end:
                 self._path.append((current_state, (0, 0)))
                 break
-            best_action, inference_time_step= self.choose_action(current_state)
+            best_action, inference_time_step, max_action = self.choose_action(current_state)
             inference_time += inference_time_step
+            # 每步都执行比较并更新计数
+            self._ea_total_steps += 1
+            try:
+                if max_action is not None and np.allclose(best_action, max_action, atol=1e-6):
+                    self._ea_max_match_steps += 1
+            except Exception:
+                pass
             best_action_np = np.array([best_action[0], best_action[1]])
             self._mdp_example.lander_model.step(best_action_np)
             current_state = self._mdp_example.to_state(self._mdp_example.lander_model)
@@ -1068,6 +1112,12 @@ class lunar_lander_RP(RP):
         total_steps = self._time - time_limit
         trial_end = time.perf_counter()
         trial_time = trial_end - trial_start
+        # report EA vs Max match percentage
+        if self._ea_total_steps > 0:
+            pct = self._ea_max_match_steps / self._ea_total_steps
+            print(f"EA vs Max match: {self._ea_max_match_steps}/{self._ea_total_steps} ({pct:.2f}%)")
+        else:
+            print("EA vs Max match: no comparisons made this trajectory")
         # print(f"Total steps: {total_steps}")
         return total_steps, at_goal, inference_time, trial_time
 
@@ -1126,7 +1176,10 @@ def run_single_trial(seed, algo, env, jobs, num_runs, time_limit, uct_overrides,
     rp._algo_params = algo_overrides or {}
     rp._pw_trials = pw_trials
     result, at_goal, inference_time, trial_time = rp.run()
-    return result, at_goal, inference_time, trial_time
+    # 返回额外的 EA vs Max 统计（每个 trial 内部计数）
+    ea_max = getattr(rp, '_ea_max_match_steps', 0)
+    ea_total = getattr(rp, '_ea_total_steps', 0)
+    return result, at_goal, inference_time, trial_time, ea_max, ea_total
 
 def algo_name(algo: int) -> str:
     if algo == 1:
@@ -1230,6 +1283,8 @@ def main():
     count = 0
     total_inference_time = 0.0
     total_trial_time = 0.0
+    total_ea_max_match_steps = 0
+    total_ea_total_steps = 0
     with ProcessPoolExecutor(max_workers=args.max_workers) as executor:
         futures = {
             executor.submit(run_single_trial, seed, args.algo, args.env, args.jobs, args.num_runs, 
@@ -1238,7 +1293,14 @@ def main():
         }
         for future in as_completed(futures):
             seed = futures[future]
-            result, at_goal, inference_time, trial_time = future.result()
+            res = future.result()
+            # 兼容旧/new 返回格式：若包含 ea stats 则为 6 元组
+            if isinstance(res, (list, tuple)) and len(res) >= 6:
+                result, at_goal, inference_time, trial_time, ea_max, ea_total = res[:6]
+            else:
+                result, at_goal, inference_time, trial_time = res
+                ea_max, ea_total = 0, 0
+
             total_inference_time += inference_time
             total_trial_time += trial_time
             # success criteria by env
@@ -1248,8 +1310,18 @@ def main():
             else:  # noisy_teleporter
                 if result < 100 and at_goal:
                     success_num += 1
+
             results_list.append(result)
             count += 1
+            # 累加 EA vs Max 统计并记录每 trial 的匹配比例（若有比较数据）
+            total_ea_max_match_steps += int(ea_max)
+            total_ea_total_steps += int(ea_total)
+            # collect per-seed fraction for mean (ignore trials with zero comparisons)
+            if ea_total > 0:
+                if 'ea_match_fracs' not in locals():
+                    ea_match_fracs = []
+                ea_match_fracs.append(float(ea_max) / float(ea_total))
+
             print(f"Completed trial {count}/{len(seeds)} (seed={seed}) -> result={result}, goal={at_goal}")
     print(f"Total trials: {count}")
     print(f"Result: {results_list}\n")
@@ -1259,6 +1331,12 @@ def main():
     print(f"Average inference time: {aver_inference_time:.2f} seconds")
     print(f"Average trial time: {aver_trial_time:.2f} seconds")
     print(f"Success rate: {success_rate}\n")
+    # 最小改动：打印每个 seed 的动作一致率均值（忽略没有比较的数据）
+    if 'ea_match_fracs' in locals() and len(ea_match_fracs) > 0:
+        mean_match = float(np.mean(ea_match_fracs))
+        print(f"Mean action agreement across seeds: {mean_match:.4f}")
+    else:
+        print("No per-seed action comparison data available to compute mean.")
 
     algo_str = algo_name(args.algo)
     # expose threshold (for algo=9 GP All Variation) if provided; else default to 1

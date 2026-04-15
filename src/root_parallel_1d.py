@@ -69,6 +69,9 @@ class RP(ABC):
             self._uct_overrides = uct_overrides or {}
             self._algo_params = algo_params or {}
             self._pw_trials = pw_trials
+            # counters for comparing GP-ea vs Max Merge per trajectory
+            self._ea_max_match_steps = 0
+            self._ea_total_steps = 0
 
         
     def similarity_vote(self, best_actions, all_root_stats, gamma=5): 
@@ -539,10 +542,10 @@ class RP(ABC):
 
         actions_train_scaled = scaler_actions.fit_transform(actions_train)
         values_train_scaled = scaler_values.fit_transform(values_train.reshape(-1, 1)).ravel()
-        # kernel = ConstantKernel(constant_value=0.233**2) * RBF(length_scale=2.71) + WhiteKernel(noise_level=0.899)
-        kernel = ConstantKernel(0.5, constant_value_bounds=(1e-3, 1e7)) * RBF(length_scale=2.5) # 0.5, 2.0 2.0 for single; 0.5, 4.0 4.0 for multi for lunar lander.
-        # gpr = GaussianProcessRegressor(kernel=kernel, optimizer=None)
-        gpr = GaussianProcessRegressor(kernel=kernel,alpha=0.1, optimizer=None)
+        kernel = ConstantKernel(constant_value=0.233**2) * RBF(length_scale=2.71) + WhiteKernel(noise_level=0.899)
+        # kernel = ConstantKernel(0.5, constant_value_bounds=(1e-3, 1e7)) * RBF(length_scale=2.5) # 0.5, 2.0 2.0 for single; 0.5, 4.0 4.0 for multi for lunar lander.
+        gpr = GaussianProcessRegressor(kernel=kernel, optimizer=None)
+        # gpr = GaussianProcessRegressor(kernel=kernel,alpha=0.1, optimizer=None)
         gpr.fit(actions_train_scaled, values_train_scaled)
         # print(gpr.kernel_)
 
@@ -555,8 +558,8 @@ class RP(ABC):
             return -y_pred[0]
         
         x0 = np.zeros(actions_train.shape[1])  
-        bounds_orig = [(-2.0, 2.0)]
-        # bounds_orig = [(-1.0, 1.0)]
+        # bounds_orig = [(-2.0, 2.0)]
+        bounds_orig = [(-1.0, 1.0)]
 
         bounds_scaled = []
         for i, (low, high) in enumerate(bounds_orig):
@@ -629,7 +632,13 @@ class RP(ABC):
         inference_end = time.perf_counter()
         inference_time = inference_end - inference_start
 
-        return best_action, inference_time
+        # Also compute the max-merge action for external comparison/analysis
+        try:
+            max_action = self.max_merge(best_actions, all_root_stats)
+        except Exception:
+            max_action = None
+
+        return best_action, inference_time, max_action
 
     @abstractmethod
     def create_uctpw_args_all(self):
@@ -695,14 +704,24 @@ class mountain_car_RP(RP):
         time_limit = self._time
         inference_time = 0.0
         trial_start = time.perf_counter()
+        # reset EA vs Max counters for this trajectory
+        self._ea_max_match_steps = 0
+        self._ea_total_steps = 0
         while time_limit > 0:
             at_goal = self._goal_prop.cond.check_cond_sat(None, current_state)
             at_dead_end = self._dead_end_prop.cond.check_cond_sat(None, current_state)
             if at_goal or at_dead_end:
                 self._path.append((current_state, (0, 0)))
                 break
-            best_action, inference_time_step = self.choose_action(current_state)
+            best_action, inference_time_step, max_action = self.choose_action(current_state)
             inference_time += inference_time_step
+            # 每步比较并更新计数
+            self._ea_total_steps += 1
+            try:
+                if max_action is not None and np.allclose(best_action, max_action, atol=1e-6):
+                    self._ea_max_match_steps += 1
+            except Exception:
+                pass
             best_action_np = np.array([best_action])
             self._mdp_example.mountainCar_model.step(best_action_np)
             current_state = self._mdp_example.to_state(self._mdp_example.mountainCar_model)
@@ -716,6 +735,12 @@ class mountain_car_RP(RP):
         total_steps = self._time - time_limit
         trial_end = time.perf_counter()
         trial_time = trial_end - trial_start
+        # report EA vs Max match percentage
+        if self._ea_total_steps > 0:
+            pct = self._ea_max_match_steps / self._ea_total_steps
+            print(f"EA vs Max match: {self._ea_max_match_steps}/{self._ea_total_steps} ({pct:.2f})")
+        else:
+            print("EA vs Max match: no comparisons made this trajectory")
         return total_steps, at_goal, inference_time, trial_time
 
 class pendulum_RP(RP):
@@ -778,14 +803,24 @@ class pendulum_RP(RP):
         time_limit = self._time
         inference_time = 0.0
         trial_start = time.perf_counter()
+        # reset EA vs Max counters for this trajectory
+        self._ea_max_match_steps = 0
+        self._ea_total_steps = 0
         while time_limit > 0:
             at_goal = self._goal_prop.cond.check_cond_sat(None, current_state)
             at_dead_end = self._dead_end_prop.cond.check_cond_sat(None, current_state)
             if at_goal or at_dead_end:
                 self._path.append((current_state, (0, 0)))
                 break
-            best_action, inference_time_step = self.choose_action(current_state)
+            best_action, inference_time_step, max_action = self.choose_action(current_state)
             inference_time += inference_time_step
+            # 每步比较并更新计数
+            self._ea_total_steps += 1
+            try:
+                if max_action is not None and np.allclose(best_action, max_action, atol=1e-6):
+                    self._ea_max_match_steps += 1
+            except Exception:
+                pass
             best_action_np = np.array([best_action])
             self._mdp_example.pendulum_model.step(best_action_np)
             current_state = self._mdp_example.to_state(self._mdp_example.pendulum_model)
@@ -797,6 +832,12 @@ class pendulum_RP(RP):
         total_steps = self._time - time_limit
         trial_end = time.perf_counter()
         trial_time = trial_end - trial_start
+        # report EA vs Max match percentage
+        if self._ea_total_steps > 0:
+            pct = self._ea_max_match_steps / self._ea_total_steps
+            print(f"EA vs Max match: {self._ea_max_match_steps}/{self._ea_total_steps} ({pct:.2f})")
+        else:
+            print("EA vs Max match: no comparisons made this trajectory")
         return total_steps, at_goal, inference_time, trial_time
 
 def run_single_trial(seed, algo, env, jobs, num_runs, time_limit, uct_overrides, algo_overrides, pw_trials):
@@ -809,7 +850,10 @@ def run_single_trial(seed, algo, env, jobs, num_runs, time_limit, uct_overrides,
     rp._algo_params = algo_overrides or {}
     rp._pw_trials = pw_trials
     result, at_goal, inference_time, trial_time = rp.run()
-    return result, at_goal, inference_time, trial_time
+    # 返回 EA vs Max 统计，供主流程汇总
+    ea_max = getattr(rp, '_ea_max_match_steps', 0)
+    ea_total = getattr(rp, '_ea_total_steps', 0)
+    return result, at_goal, inference_time, trial_time, ea_max, ea_total
 
 def algo_name(algo: int) -> str:
     if algo == 1:
@@ -901,6 +945,8 @@ def main():
     count = 0
     total_inference_time = 0.0
     total_trial_time = 0.0
+    total_ea_max_match_steps = 0
+    total_ea_total_steps = 0
     with ProcessPoolExecutor(max_workers=args.max_workers) as executor:
         futures = {
             executor.submit(run_single_trial, seed, args.algo, "pendulum" if args.env == "pendulum" else "mountain_car",
@@ -909,7 +955,14 @@ def main():
         }
         for future in as_completed(futures):
             seed = futures[future]
-            result, at_goal, inference_time, trial_time = future.result()
+            res = future.result()
+            # 兼容旧/new 返回格式：若包含 ea stats 则为 6 元组
+            if isinstance(res, (list, tuple)) and len(res) >= 6:
+                result, at_goal, inference_time, trial_time, ea_max, ea_total = res[:6]
+            else:
+                result, at_goal, inference_time, trial_time = res
+                ea_max, ea_total = 0, 0
+
             total_inference_time += inference_time
             total_trial_time += trial_time
             # success criteria by env
@@ -921,6 +974,13 @@ def main():
                     success_num += 1
             results_list.append(result)
             count += 1
+            # 累加 EA vs Max 统计并记录每 trial 的匹配比例（若有比较数据）
+            total_ea_max_match_steps += int(ea_max)
+            total_ea_total_steps += int(ea_total)
+            if ea_total > 0:
+                if 'ea_match_fracs' not in locals():
+                    ea_match_fracs = []
+                ea_match_fracs.append(float(ea_max) / float(ea_total))
             print(f"Completed trial {count}/{len(seeds)} (seed={seed}) -> result={result}, goal={at_goal}")
     print(f"Total trials: {count}")
     print(f"Result: {results_list}\n")
@@ -930,6 +990,13 @@ def main():
     print(f"Average inference time: {aver_inference_time:.2f} seconds")
     print(f"Average trial time: {aver_trial_time:.2f} seconds")
     print(f"Success rate: {success_rate}\n")
+
+    # 如果存在 per-seed 比例数据，则打印平均一致率
+    if 'ea_match_fracs' in locals() and len(ea_match_fracs) > 0:
+        mean_match = float(np.mean(ea_match_fracs))
+        print(f"Mean action agreement across seeds: {mean_match:.4f}")
+    else:
+        print("No per-seed action comparison data available to compute mean.")
 
     algo_str = algo_name(args.algo)
     # expose threshold (for algo=9 GP All Variation) if provided; else default to 1

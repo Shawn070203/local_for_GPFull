@@ -6,7 +6,7 @@ start = np.array([0, -8])
 end = np.array([0, 8])  # 调整为正方形范围
 
 # 通道宽度（可调节）- 增加宽度使更可见
-channel_width = 6.0
+channel_width = 2.5
 
 # 创建网格 - 大幅减少箭头密度，调整为正方形范围
 x = np.linspace(-10, 10, 12)  # 调整为正方形x范围
@@ -47,7 +47,7 @@ for i in range(X.shape[0]):
             V[i, j] = vertical_force
 
 # 创建图形 - 使用正方形比例
-plt.figure(figsize=(10, 10))
+plt.figure(figsize=(8.4, 7.5))
 
 # 设置背景颜色为浅蓝色，模仿示例图片
 plt.gca().set_facecolor('lightblue')

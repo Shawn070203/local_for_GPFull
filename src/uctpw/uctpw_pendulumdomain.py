@@ -1,3 +1,5 @@
+"""Test script for evaluating Progressive Widening MCTS on the Pendulum environment."""
+
 from para_conti_algorithms.pendulum.pendulum import create_mdp
 from rapport_algorithms.markov.uct import UCTPW
 from rapport_models.markov.state import State

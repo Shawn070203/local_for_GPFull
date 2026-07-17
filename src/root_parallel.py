@@ -1,3 +1,5 @@
+"""Run root-parallel MCTS in two-dimensional action-space environments using the RAPPORT MDP structure. Aggregation methods include GPR2P, Similarity Vote, Similarity Merge, and other baseline methods."""
+
 from rapport_domains.noisy_teleporter import create_mdp as create_mdp_noisy_teleporter
 from para_conti_algorithms.lunar_lander.lunar_lander import create_mdp as create_mdp_lunar, Lander_model, LunarLander
 from rapport_algorithms.markov.uct import UCTPW
@@ -387,7 +389,7 @@ class RP(ABC):
 
 
         def objective_polar(params):
-            r_scaled, theta = params  # r 用 scaled, θ 保持原始值
+            r_scaled, theta = params  # Use the scaled value for r and keep theta in its original units.
 
             r = r_scaled * scale_r + mean_r
 
@@ -401,18 +403,18 @@ class RP(ABC):
         # x0 = [2.0, np.pi/2]  
         # # for random telepoter env.
         # bounds_orig = [(0, 5), (0, np.pi)]
-        # # 计算 magnitude 的统计信息
+        # # Compute magnitude statistics.
         # magnitudes = np.sqrt(actions_train[:, 0]**2 + actions_train[:, 1]**2)
         # mean_r = np.mean(magnitudes)
         # scale_r = np.std(magnitudes)
         # low_scaled = (bounds_orig[0][0] - mean_r) / scale_r
         # high_scaled = (bounds_orig[0][1] - mean_r) / scale_r
-        # bounds_scaled = [(min(low_scaled, high_scaled), max(low_scaled, high_scaled)),  # 对 r
+        # bounds_scaled = [(min(low_scaled, high_scaled), max(low_scaled, high_scaled)),  # For r.
         #                 bounds_orig[1]] 
         # x0_scaled = [(x0[0] - mean_r) / scale_r, x0[1]]
         # res = minimize(objective_polar, x0=x0_scaled, bounds=bounds_scaled, method='L-BFGS-B')
         # r_opt_scaled, theta_opt = res.x
-        # r_opt = r_opt_scaled * scale_r + mean_r  # 反归一化
+        # r_opt = r_opt_scaled * scale_r + mean_r  # Inverse-normalize.
         # x_opt = r_opt * np.cos(theta_opt)
         # y_opt = r_opt * np.sin(theta_opt)
         # action_x, action_y = float(x_opt), float(y_opt)
@@ -511,7 +513,7 @@ class RP(ABC):
         # print(gpr.kernel_)
 
         # def objective_polar(params):
-        #     r_scaled, theta = params  # r 用 scaled, θ 保持原始值
+        #     r_scaled, theta = params  # Use the scaled value for r and keep theta in its original units.
 
         #     r = r_scaled * scale_r + mean_r
 
@@ -526,18 +528,18 @@ class RP(ABC):
         # # for random telepoter env.
         # # bounds_orig = [(0, 5), (0, np.pi)]
         # bounds_orig = [(0, max_action_dist), (0, np.pi)]
-        # # 计算 magnitude 的统计信息
+        # # Compute magnitude statistics.
         # magnitudes = np.sqrt(actions_train[:, 0]**2 + actions_train[:, 1]**2)
         # mean_r = np.mean(magnitudes)
         # scale_r = np.std(magnitudes)
         # low_scaled = (bounds_orig[0][0] - mean_r) / scale_r
         # high_scaled = (bounds_orig[0][1] - mean_r) / scale_r
-        # bounds_scaled = [(min(low_scaled, high_scaled), max(low_scaled, high_scaled)),  # 对 r
+        # bounds_scaled = [(min(low_scaled, high_scaled), max(low_scaled, high_scaled)),  # For r.
         #                 bounds_orig[1]] 
         # x0_scaled = [(x0[0] - mean_r) / scale_r, x0[1]]
         # res = minimize(objective_polar, x0=x0_scaled, bounds=bounds_scaled, method='L-BFGS-B')
         # r_opt_scaled, theta_opt = res.x
-        # r_opt = r_opt_scaled * scale_r + mean_r  # 反归一化
+        # r_opt = r_opt_scaled * scale_r + mean_r  # Inverse-normalize.
         # x_opt = r_opt * np.cos(theta_opt)
         # y_opt = r_opt * np.sin(theta_opt)
         # action_x, action_y = float(x_opt), float(y_opt)
@@ -681,7 +683,7 @@ class RP(ABC):
         i_max = max_idx // n
         j_max = max_idx % n
 
-        # 对应坐标
+        # Corresponding coordinates.
         x_max = -1.0 + 2.0 * (i_max / (n-1))
         y_max = -1.0 + 2.0 * (j_max / (n-1))
         # Extract action components
@@ -759,7 +761,7 @@ class RP(ABC):
         # print(gpr.kernel_)
 
         # def objective_polar(params):
-        #     r_scaled, theta = params  # r 用 scaled, θ 保持原始值
+        #     r_scaled, theta = params  # Use the scaled value for r and keep theta in its original units.
 
         #     r = r_scaled * scale_r + mean_r
 
@@ -773,18 +775,18 @@ class RP(ABC):
         # x0 = [2.0, np.pi/2]  
         # # for random telepoter env.
         # bounds_orig = [(0, max_action_dist), (0, np.pi)]
-        # # 计算 magnitude 的统计信息
+        # # Compute magnitude statistics.
         # magnitudes = np.sqrt(actions_train[:, 0]**2 + actions_train[:, 1]**2)
         # mean_r = np.mean(magnitudes)
         # scale_r = np.std(magnitudes)
         # low_scaled = (bounds_orig[0][0] - mean_r) / scale_r
         # high_scaled = (bounds_orig[0][1] - mean_r) / scale_r
-        # bounds_scaled = [(min(low_scaled, high_scaled), max(low_scaled, high_scaled)),  # 对 r
+        # bounds_scaled = [(min(low_scaled, high_scaled), max(low_scaled, high_scaled)),  # For r.
         #                 bounds_orig[1]] 
         # x0_scaled = [(x0[0] - mean_r) / scale_r, x0[1]]
         # res = minimize(objective_polar, x0=x0_scaled, bounds=bounds_scaled, method='L-BFGS-B')
         # r_opt_scaled, theta_opt = res.x
-        # r_opt = r_opt_scaled * scale_r + mean_r  # 反归一化
+        # r_opt = r_opt_scaled * scale_r + mean_r  # Inverse-normalize.
         # x_opt = r_opt * np.cos(theta_opt)
         # y_opt = r_opt * np.sin(theta_opt)
         # action_x, action_y = float(x_opt), float(y_opt)
@@ -834,7 +836,7 @@ class RP(ABC):
 
         # compare with max_merge action from the same data
 
-        # 仅计算 max_action；比较统计在 run() 中统一执行，避免重复计数
+        # Only compute max_action here. Comparison stats are handled uniformly in run() to avoid double counting.
         max_action = self.max_merge(best_actions, all_root_stats)
 
 
@@ -885,7 +887,7 @@ class RP(ABC):
 
         inference_start = time.perf_counter()
         best_action = swich[self._algorithm](best_actions, all_root_stats)
-        # 额外计算 max_merge 的动作以供 run() 每步比较使用
+        # Also compute the max_merge action for per-step comparison in run().
         try:
             max_action = self.max_merge(best_actions, all_root_stats)
         except Exception:
@@ -988,7 +990,7 @@ class noisy_teleporter_RP(RP):
                 break
             best_action, inference_time_step, max_action = self.choose_action(current_state)
             inference_time += inference_time_step
-            # 先记录动作匹配结果，但只在该步被计入 total_steps 时累加计数
+            # Record the action match first, but only accumulate counts when this step is included in total_steps.
             matched_this_step = False
             try:
                 if max_action is not None and np.allclose(best_action, max_action, atol=1e-6):
@@ -1004,7 +1006,7 @@ class noisy_teleporter_RP(RP):
             distance = ((current_state_x - self._goal[0])**2 + (current_state_y - self._goal[1])**2)**0.5
             if distance > (self._radius):
                 time_limit -= 1
-                # 仅当 step 被计入 total_steps 时再更新 EA 统计，保持与 result 对齐
+                # Update EA stats only when the step is included in total_steps, keeping them aligned with result.
                 self._ea_total_steps += 1
                 if matched_this_step:
                     self._ea_max_match_steps += 1
@@ -1094,7 +1096,7 @@ class lunar_lander_RP(RP):
                 break
             best_action, inference_time_step, max_action = self.choose_action(current_state)
             inference_time += inference_time_step
-            # 每步都执行比较并更新计数
+            # Compare and update counts at each step.
             self._ea_total_steps += 1
             try:
                 if max_action is not None and np.allclose(best_action, max_action, atol=1e-6):
@@ -1128,10 +1130,10 @@ def get_position(state):
 def visualize_path(trial_path, start_x, start_y, goal_x, goal_y, goal_size, get_position):
 
     """
-    可视化多个 trial 的轨迹
-    :param trial_paths: 一个大列表，每个元素是一个 trial path (状态列表)
-    :param goal_state: 目标状态
-    :param get_position: 一个函数，接受状态并返回 (x, y) 坐标
+    Visualize the trajectories for multiple trials.
+    :param trial_paths: A large list where each element is one trial path, as a list of states.
+    :param goal_state: The goal state.
+    :param get_position: A function that accepts a state and returns (x, y) coordinates.
     """
     plt.figure(figsize=(8, 8))
 
@@ -1143,9 +1145,9 @@ def visualize_path(trial_path, start_x, start_y, goal_x, goal_y, goal_size, get_
     plt.scatter(start_x, start_y, color="green", s=100, label="Start")
 
     goal_size *= 2
-    # 标注目标点
+    # Mark the goal point.
     goal_rect = patches.Rectangle(
-        (goal_x - goal_size / 2, goal_y - goal_size / 2),  # 计算左下角坐标
+        (goal_x - goal_size / 2, goal_y - goal_size / 2),  # Compute the lower-left corner coordinates.
         goal_size, goal_size, 
         linewidth=2, edgecolor="red", facecolor="red", alpha=0.3, label="Goal Area"
     )
@@ -1176,7 +1178,7 @@ def run_single_trial(seed, algo, env, jobs, num_runs, time_limit, uct_overrides,
     rp._algo_params = algo_overrides or {}
     rp._pw_trials = pw_trials
     result, at_goal, inference_time, trial_time = rp.run()
-    # 返回额外的 EA vs Max 统计（每个 trial 内部计数）
+    # Return additional EA vs Max statistics, counted within each trial.
     ea_max = getattr(rp, '_ea_max_match_steps', 0)
     ea_total = getattr(rp, '_ea_total_steps', 0)
     return result, at_goal, inference_time, trial_time, ea_max, ea_total
@@ -1294,7 +1296,7 @@ def main():
         for future in as_completed(futures):
             seed = futures[future]
             res = future.result()
-            # 兼容旧/new 返回格式：若包含 ea stats 则为 6 元组
+            # Support old and new return formats. A 6-tuple includes EA stats.
             if isinstance(res, (list, tuple)) and len(res) >= 6:
                 result, at_goal, inference_time, trial_time, ea_max, ea_total = res[:6]
             else:
@@ -1313,7 +1315,7 @@ def main():
 
             results_list.append(result)
             count += 1
-            # 累加 EA vs Max 统计并记录每 trial 的匹配比例（若有比较数据）
+            # Accumulate EA vs Max stats and record each trial's match ratio when comparison data exists.
             total_ea_max_match_steps += int(ea_max)
             total_ea_total_steps += int(ea_total)
             # collect per-seed fraction for mean (ignore trials with zero comparisons)
@@ -1331,7 +1333,7 @@ def main():
     print(f"Average inference time: {aver_inference_time:.2f} seconds")
     print(f"Average trial time: {aver_trial_time:.2f} seconds")
     print(f"Success rate: {success_rate}\n")
-    # 最小改动：打印每个 seed 的动作一致率均值（忽略没有比较的数据）
+    # Minimal change: print the mean per-seed action agreement rate, ignoring missing comparison data.
     if 'ea_match_fracs' in locals() and len(ea_match_fracs) > 0:
         mean_match = float(np.mean(ea_match_fracs))
         print(f"Mean action agreement across seeds: {mean_match:.4f}")

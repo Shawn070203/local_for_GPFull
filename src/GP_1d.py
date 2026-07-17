@@ -1,3 +1,5 @@
+"""Use GP to predict and visualize action values (1D actions)."""
+
 import numpy as np
 import plotly.graph_objects as go
 from sklearn.gaussian_process import GaussianProcessRegressor
@@ -8,28 +10,28 @@ import pandas as pd
 import ast
 
 
-# # 读数据并指定列名
+# Read data and assign column names.
 df = pd.read_csv('/root/continuous-MCTS-aggregate-methods/merge.csv', header=None, names=['state', 'action', 'value'])
 
 target_state_str = "State({'th': 3.004942952984497, 'thdot': 1.8272740502377203})"
 matched = df[df['state'] == target_state_str]
 
 
-# 转换为数组
+# Convert to arrays.
 X_train = np.array([np.array(ast.literal_eval(a), dtype=np.float64) for a in matched['action']]).reshape(-1, 1)
 y_train = matched['value'].astype(np.float64).values
 
 # print("X_train:", X_train)
 # print("y_train:", y_train)
 
-# 数据预处理
+# Data preprocessing.
 scaler_X = StandardScaler()
 scaler_y = StandardScaler()
 
 X_train_scaled = scaler_X.fit_transform(X_train)
 y_train_scaled = scaler_y.fit_transform(y_train.reshape(-1, 1)).ravel()
 print("y_train_scaled:", y_train_scaled)
-# 模型训练
+# Model training.
 # kernel = ConstantKernel(0.5, constant_value_bounds=(1e-3, 1e7)) * RBF(length_scale=[4.0, 4.0])
 # kernel = ConstantKernel(1.0, (1e-2, 1e3)) * RBF(length_scale=[0.5, 0.5], length_scale_bounds=(0.05, 5.0)
 kernel = ConstantKernel(1.0, (1e-3, 1e3)) * RBF(1.0, (1e-2, 1e2)) + WhiteKernel(noise_level=1.0, noise_level_bounds=(1e-5, 1e1))
@@ -39,18 +41,18 @@ gpr = GaussianProcessRegressor(kernel=kernel)
 # gpr.fit(X_train, y_train)
 gpr.fit(X_train_scaled, y_train_scaled)
 
-# 目标函数：负的预测值
+# Objective function: negative predicted value.
 def objective(x):
-    x = np.array(x).reshape(1, -1)  # 转为二维
+    x = np.array(x).reshape(1, -1)  # Convert to 2D.
     y_pred = gpr.predict(x)
     # the situation for considering the upper confidence bound.
     mean, std = gpr.predict(x, return_std=True)
     return -(mean[0] + 2.0 * std[0])
 
-# 设置起点（可以多起点尝试更稳定）
-x0 = np.zeros(X_train.shape[1])  # 起点为归一化空间中心点
+# Set the starting point. Multiple starting points can make the search more stable.
+x0 = np.zeros(X_train.shape[1])  # Start at the center of the normalized space.
 
-# 设置边界，例如标准化后的空间一般在 [-3, 3]
+# Set bounds. For example, standardized spaces are usually within [-3, 3].
 # random telepoter env.
 # bounds_orig = [(-2, 4), (0, 4)]
 # lunar lander env.
@@ -66,19 +68,19 @@ for i, (low, high) in enumerate(bounds_orig):
     high_scaled = (high - mean) / scale
     bounds_scaled.append((min(low_scaled, high_scaled), max(low_scaled, high_scaled)))
 # print("bounds_scaled:", bounds_scaled)
-# 执行优化
+# Run optimization.
 res = minimize(objective, x0=x0, bounds=bounds_scaled, method='L-BFGS-B')
 
-# 最优点（归一化空间）
+# Optimal point in normalized space.
 x_opt_scaled = res.x
 
-# 反标准化回原始空间
+# Inverse-transform back to the original space.
 x_opt = scaler_X.inverse_transform([x_opt_scaled])[0]
 
-# 先取负号还原预测值（在标准化空间）
+# Negate first to recover the predicted value in standardized space.
 y_opt_pred_scaled = -res.fun
 
-# 再反标准化为原始 y 空间（比如还原为真实单位）
+# Then inverse-transform back to the original y space, such as real units.
 y_opt_pred = scaler_y.inverse_transform([[y_opt_pred_scaled]])[0, 0]
 
 
@@ -86,13 +88,13 @@ distances = np.linalg.norm(X_train - x_opt, axis=1)
 nearest_idx = np.argmin(distances)
 nearest_point = X_train[nearest_idx]
 
-print("是否成功优化:", res.success)
-print("最优点（原始空间）:", x_opt)
-print("最优点对应的训练点:", nearest_point)
-print("最大预测值:", y_opt_pred)
+print("Optimization successful:", res.success)
+print("Optimal point (original space):", x_opt)
+print("Training point corresponding to the optimal point:", nearest_point)
+print("Maximum predicted value:", y_opt_pred)
 print(gpr.kernel_)
 
-# 网格预测
+# Grid prediction.
 # random telepoter env.
 # x1 = np.linspace(-2, 4.5, 50)
 # x2 = np.linspace(0, 4.5, 50)
@@ -105,25 +107,25 @@ print(gpr.kernel_)
 # # y_pred, y_std = gpr.predict(X_test, return_std=True)
 # y_pred_scaled, y_std_scaled = gpr.predict(X_test_scaled, return_std=True)
 # y_pred = scaler_y.inverse_transform(y_pred_scaled.reshape(-1, 1)).ravel()
-# y_std = y_std_scaled * scaler_y.scale_[0]  # 标准差也要放缩回来
+# y_std = y_std_scaled * scaler_y.scale_[0]  # Scale the standard deviation back as well.
 
 # Y_mean = y_pred.reshape(X1.shape)
 # Y_upper = (y_pred + 2*y_std).reshape(X1.shape)
 # Y_lower = (y_pred - 2*y_std).reshape(X1.shape)
 
-# # 交互式图：Plotly
+# # Interactive Plotly figure.
 # fig = go.Figure()
 
-# # 预测均值表面
+# # Predicted mean surface.
 # fig.add_trace(go.Surface(z=Y_mean, x=X1, y=X2, colorscale='Viridis', name='Mean'))
 
-# # 上置信界
+# # Upper confidence bound.
 # fig.add_trace(go.Surface(z=Y_upper, x=X1, y=X2, colorscale='Blues', showscale=False, opacity=0.4, name='Mean + 2σ'))
 
-# # 下置信界
+# # Lower confidence bound.
 # fig.add_trace(go.Surface(z=Y_lower, x=X1, y=X2, colorscale='Blues', showscale=False, opacity=0.4, name='Mean - 2σ'))
 
-# # 训练点
+# # Training points.
 # fig.add_trace(go.Scatter3d(
 #     x=X_train[:, 0], y=X_train[:, 1], z=y_train,
 #     mode='markers',
@@ -131,7 +133,7 @@ print(gpr.kernel_)
 #     name='Training Samples'
 # ))
 
-# # 设置图像属性
+# # Set figure properties.
 # fig.update_layout(
 #     title='3D Gaussian Process Regression with Confidence Intervals',
 #     scene=dict(

@@ -1,3 +1,5 @@
+"""Run root-parallel MCTS in one-dimensional action-space environments using the RAPPORT MDP structure. Aggregation methods include GPR2P, Similarity Vote, Similarity Merge, and other baseline methods."""
+
 from para_conti_algorithms.pendulum.pendulum import create_mdp as create_mdp_pendulum
 from para_conti_algorithms.mountain_car.mountain_car import create_mdp as create_mdp_mount_car
 from rapport_algorithms.markov.uct import UCTPW
@@ -491,7 +493,7 @@ class RP(ABC):
         i_max = max_idx // n
         j_max = max_idx % n
 
-        # 对应坐标
+        # Corresponding coordinates.
         x_max = -1.0 + 2.0 * (i_max / (n-1))
         y_max = -1.0 + 2.0 * (j_max / (n-1))
         # Extract action components
@@ -715,7 +717,7 @@ class mountain_car_RP(RP):
                 break
             best_action, inference_time_step, max_action = self.choose_action(current_state)
             inference_time += inference_time_step
-            # 每步比较并更新计数
+            # Compare and update counts at each step.
             self._ea_total_steps += 1
             try:
                 if max_action is not None and np.allclose(best_action, max_action, atol=1e-6):
@@ -814,7 +816,7 @@ class pendulum_RP(RP):
                 break
             best_action, inference_time_step, max_action = self.choose_action(current_state)
             inference_time += inference_time_step
-            # 每步比较并更新计数
+            # Compare and update counts at each step.
             self._ea_total_steps += 1
             try:
                 if max_action is not None and np.allclose(best_action, max_action, atol=1e-6):
@@ -850,7 +852,7 @@ def run_single_trial(seed, algo, env, jobs, num_runs, time_limit, uct_overrides,
     rp._algo_params = algo_overrides or {}
     rp._pw_trials = pw_trials
     result, at_goal, inference_time, trial_time = rp.run()
-    # 返回 EA vs Max 统计，供主流程汇总
+    # Return EA vs Max statistics for aggregation in the main flow.
     ea_max = getattr(rp, '_ea_max_match_steps', 0)
     ea_total = getattr(rp, '_ea_total_steps', 0)
     return result, at_goal, inference_time, trial_time, ea_max, ea_total
@@ -956,7 +958,7 @@ def main():
         for future in as_completed(futures):
             seed = futures[future]
             res = future.result()
-            # 兼容旧/new 返回格式：若包含 ea stats 则为 6 元组
+            # Support old and new return formats. A 6-tuple includes EA stats.
             if isinstance(res, (list, tuple)) and len(res) >= 6:
                 result, at_goal, inference_time, trial_time, ea_max, ea_total = res[:6]
             else:
@@ -974,7 +976,7 @@ def main():
                     success_num += 1
             results_list.append(result)
             count += 1
-            # 累加 EA vs Max 统计并记录每 trial 的匹配比例（若有比较数据）
+            # Accumulate EA vs Max stats and record each trial's match ratio when comparison data exists.
             total_ea_max_match_steps += int(ea_max)
             total_ea_total_steps += int(ea_total)
             if ea_total > 0:
@@ -991,7 +993,7 @@ def main():
     print(f"Average trial time: {aver_trial_time:.2f} seconds")
     print(f"Success rate: {success_rate}\n")
 
-    # 如果存在 per-seed 比例数据，则打印平均一致率
+    # If per-seed ratio data exists, print the mean agreement rate.
     if 'ea_match_fracs' in locals() and len(ea_match_fracs) > 0:
         mean_match = float(np.mean(ea_match_fracs))
         print(f"Mean action agreement across seeds: {mean_match:.4f}")

@@ -1,3 +1,5 @@
+"""Test script for evaluating Progressive Widening MCTS on the Lunar Lander environment."""
+
 from para_conti_algorithms.lunar_lander.lunar_lander import create_mdp
 from rapport_algorithms.markov.uct import UCTPW
 from rapport_models.markov.state import State

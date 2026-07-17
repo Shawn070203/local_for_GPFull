@@ -5,7 +5,7 @@ import seaborn as sns
 import ast
 
 # GPR2P-EA, GPR2P, Single Thread, Single Thread (8x)
-# 读取数据
+# Read data.
 data = '''
 r,trial,algorithm,success_rate,results,average_inference_time,average_trial_time
 15,15,Similarity Vote,1.0,"[41, 43, 43, 46, 41, 43, 42, 50, 46, 46, 44, 46, 43, 41, 43, 43, 41, 41, 41, 48]",0.01328162239442463,14.264200143999187
@@ -48,10 +48,10 @@ r,trial,algorithm,success_rate,results,average_inference_time,average_trial_time
 from io import StringIO
 df = pd.read_csv(StringIO(data))
 
-# 将字符串列表转换为列表
+# Convert stringified lists to lists.
 df["results"] = df["results"].apply(ast.literal_eval)
 
-# 展开所有 results 分数（保留100）
+# Expand all result scores, keeping 100.
 expanded_rows = []
 
 for _, row in df.iterrows():
@@ -65,25 +65,25 @@ for _, row in df.iterrows():
 
 df_expanded = pd.DataFrame(expanded_rows)
 
-# 设置颜色调色板 - 使用适合论文的颜色
+# Set a color palette suitable for papers.
 theme_colors = sns.color_palette("colorblind", n_colors=df_expanded["algorithm"].nunique())
 
-# 绘图 - 使用 seaborn 样式和更大字体
-sns.set()  # 设置 seaborn 默认样式
+# Plot with seaborn style and larger fonts.
+sns.set()  # Set the default seaborn style.
 sns.set_style("ticks")
-# sns.set_context("paper", font_scale=2)  # 显著增加字体大小
+# sns.set_context("paper", font_scale=2)  # Significantly increase font size.
 
-plt.figure(figsize=(10, 7))  # 增大图像尺寸以配合更大字体
+plt.figure(figsize=(10, 7))  # Increase figure size to match the larger fonts.
 
 
-# 每个算法设置不同 marker, GPR2P-EA, GPR2P, Single Thread
-markers = {"Similarity Merge": "o", "Max": "s", "GPR2P": "^", "Similarity Vote": "D", "Most Visited": ">", "Single Thread": "v", "Single Thread (8x)" : "<",  "GPR2P-EA" : "p"}  # 圆圈/方块/三角
-# markers = {"GPR2P": "^", "Similarity Merge (same running time)": "o"}  # 圆圈/方块/三角
-palette = theme_colors  # 颜色保持之前定义
+# Set a different marker for each algorithm, including GPR2P-EA, GPR2P, and Single Thread.
+markers = {"Similarity Merge": "o", "Max": "s", "GPR2P": "^", "Similarity Vote": "D", "Most Visited": ">", "Single Thread": "v", "Single Thread (8x)" : "<",  "GPR2P-EA" : "p"}  # Circle, square, triangle, etc.
+# markers = {"GPR2P": "^", "Similarity Merge (same running time)": "o"}  # Circle, square, triangle, etc.
+palette = theme_colors  # Keep the colors defined above.
 
 for alg in df_expanded['algorithm'].unique():
     alg_df = df_expanded[df_expanded['algorithm'] == alg]
-    # 画线 - 使用更粗的线条和更大的标记点
+    # Draw lines with thicker strokes and larger markers.
     sns.lineplot(
         x="trials", y="result",
         # x="trials", y="success_rate",
@@ -92,9 +92,9 @@ for alg in df_expanded['algorithm'].unique():
         marker=markers[alg],
         color=palette[df_expanded['algorithm'].unique().tolist().index(alg)],
         ci=95, 
-        linewidth=2,  # 增加线条粗细
-        markersize=10,  # 增加标记点大小
-        markeredgewidth=0,  # 增加标记点边缘粗细
+        linewidth=2,  # Increase line width.
+        markersize=10,  # Increase marker size.
+        markeredgewidth=0,  # Increase marker edge width.
         linestyle='--',
     )
 

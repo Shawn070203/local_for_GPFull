@@ -1,105 +1,105 @@
 # Gamma Parameter Optimization for Similarity Merge
 
-这个工具包用于自动寻找 `similarity_merge` 算法中最优的 `gamma` 参数。
+This toolkit automatically searches for the best `gamma` parameter for the `similarity_merge` algorithm.
 
-## 文件说明
+## File Descriptions
 
-### 1. `gamma_optimization.py` - 完整优化工具
-- **网格搜索 (Grid Search)**: 在指定范围内均匀采样gamma值
-- **贝叶斯优化 (Bayesian Optimization)**: 使用智能采样策略
-- **详细的结果分析和可视化**
+### 1. `gamma_optimization.py` - Full Optimization Tool
+- **Grid Search**: Uniformly samples gamma values within a specified range.
+- **Bayesian Optimization**: Uses an intelligent sampling strategy.
+- **Detailed result analysis and visualization**.
 
-### 2. `quick_gamma_test.py` - 快速测试工具
-- **简单易用**: 快速测试多个gamma值
-- **交互式界面**: 选择测试范围和参数
-- **结果可视化**: 自动生成图表和CSV文件
+### 2. `quick_gamma_test.py` - Quick Testing Tool
+- **Easy to use**: Quickly tests multiple gamma values.
+- **Interactive interface**: Choose the test range and parameters.
+- **Result visualization**: Automatically generates plots and CSV files.
 
-## 使用方法
+## Usage
 
-### 快速测试 (推荐)
+### Quick Test (Recommended)
 
 ```bash
 cd /root/continuous-MCTS-aggregate-methods/para_conti_algorithms/src
 python quick_gamma_test.py
 ```
 
-**交互式选项:**
-1. 选择gamma范围 (小/中/大/自定义)
-2. 设置每个gamma值的试验次数
-3. 自动运行测试并生成结果
+**Interactive options:**
+1. Choose a gamma range: small, medium, large, or custom.
+2. Set the number of trials for each gamma value.
+3. Automatically run the tests and generate results.
 
-### 完整优化
+### Full Optimization
 
 ```bash
 cd /root/continuous-MCTS-aggregate-methods/para_conti_algorithms/src
 python gamma_optimization.py
 ```
 
-**优化方法:**
-1. **网格搜索**: 适合快速找到大致最优值
-2. **贝叶斯优化**: 适合精确优化，但需要更多时间
+**Optimization methods:**
+1. **Grid Search**: Useful for quickly finding an approximate best value.
+2. **Bayesian Optimization**: Useful for more precise optimization, but it takes more time.
 
-## 参数说明
+## Parameters
 
-### Gamma参数的作用
-- **小gamma值 (0.1-1.0)**: 相似性计算更宽松，允许更多样化的动作
-- **中等gamma值 (1.0-10.0)**: 平衡相似性和多样性
-- **大gamma值 (10.0+)**: 相似性计算更严格，倾向于选择相似的动作
+### Role of the Gamma Parameter
+- **Small gamma values (0.1-1.0)**: Looser similarity calculation, allowing more diverse actions.
+- **Medium gamma values (1.0-10.0)**: Balances similarity and diversity.
+- **Large gamma values (10.0+)**: Stricter similarity calculation, tending to select more similar actions.
 
-### 评估指标
-- **Score**: 主要指标，成功时返回步数，失败时加1000惩罚
-- **Success Rate**: 成功率
-- **Mean Steps**: 成功试验的平均步数
-- **Inference Time**: 推理时间
+### Evaluation Metrics
+- **Score**: Main metric. Returns the number of steps on success and adds a 1000-step penalty on failure.
+- **Success Rate**: Percentage of successful trials.
+- **Mean Steps**: Average number of steps for successful trials.
+- **Inference Time**: Time spent on inference.
 
-## 输出文件
+## Output Files
 
-### 1. 结果文件
-- `gamma_test_results_YYYYMMDD_HHMMSS.csv`: 详细结果数据
-- `gamma_optimization_results_YYYYMMDD_HHMMSS.json`: 完整优化结果
+### 1. Result Files
+- `gamma_test_results_YYYYMMDD_HHMMSS.csv`: Detailed result data.
+- `gamma_optimization_results_YYYYMMDD_HHMMSS.json`: Full optimization results.
 
-### 2. 可视化文件
-- `gamma_quick_test_YYYYMMDD_HHMMSS.png`: 快速测试结果图
-- `gamma_optimization_plot_YYYYMMDD_HHMMSS.png`: 完整优化结果图
+### 2. Visualization Files
+- `gamma_quick_test_YYYYMMDD_HHMMSS.png`: Quick-test result plot.
+- `gamma_optimization_plot_YYYYMMDD_HHMMSS.png`: Full-optimization result plot.
 
-## 使用建议
+## Recommendations
 
-### 1. 快速开始
+### 1. Quick Start
 ```python
-# 使用默认设置快速测试
+# Run a quick test with the default settings.
 python quick_gamma_test.py
-# 选择选项2 (中等范围)，试验次数5
+# Choose option 2, the medium range, and use 5 trials.
 ```
 
-### 2. 精确优化
+### 2. Precise Optimization
 ```python
-# 先运行快速测试找到大致范围
+# First run the quick test to find an approximate range.
 python quick_gamma_test.py
 
-# 然后在最优值附近进行精确优化
-# 修改 quick_gamma_test.py 中的 gamma_values 列表
+# Then optimize around the best value.
+# Edit the gamma_values list in quick_gamma_test.py.
 ```
 
-### 3. 批量测试
+### 3. Batch Testing
 ```python
-# 修改 quick_gamma_test.py 中的参数
-gamma_values = [1.0, 2.0, 3.0, 4.0, 5.0]  # 自定义范围
-num_trials = 10  # 增加试验次数提高准确性
+# Edit the parameters in quick_gamma_test.py.
+gamma_values = [1.0, 2.0, 3.0, 4.0, 5.0]  # Custom range.
+num_trials = 10  # Increase the number of trials for better accuracy.
 ```
 
-## 示例结果
+## Example Results
 
 ```
 Testing 11 gamma values with 5 trials each
 Gamma values: [0.1, 0.5, 1.0, 2.0, 5.0, 10.0, 15.0, 20.0, 25.0, 30.0, 50.0]
 
 Testing gamma=0.1 (1/11)
-  Mean score: 45.20 ± 12.34
+  Mean score: 45.20 +/- 12.34
   Success rate: 80.00%
   Mean steps (successful): 45.2
 
 Testing gamma=5.0 (5/11)
-  Mean score: 38.60 ± 8.92
+  Mean score: 38.60 +/- 8.92
   Success rate: 100.00%
   Mean steps (successful): 38.6
   *** New best gamma: 5.0 with score 38.60
@@ -109,21 +109,21 @@ Best Gamma: 5.0000
 Best Score: 38.60
 ```
 
-## 注意事项
+## Notes
 
-1. **计算时间**: 每个gamma值需要运行多个试验，总时间 = gamma数量 × 试验次数 × 单次试验时间
-2. **随机性**: 使用不同随机种子可能得到不同结果，建议多次运行取平均
-3. **环境设置**: 确保 `noisy_teleporter_RP` 的环境参数设置正确
-4. **内存使用**: 大量试验可能消耗较多内存，建议适当调整参数
+1. **Computation time**: Each gamma value requires multiple trials. Total time is approximately number of gamma values x number of trials x single-trial time.
+2. **Randomness**: Different random seeds may produce different results. Run multiple times and average the results when possible.
+3. **Environment setup**: Make sure the `noisy_teleporter_RP` environment parameters are configured correctly.
+4. **Memory usage**: Large numbers of trials may consume significant memory. Adjust parameters as needed.
 
-## 故障排除
+## Troubleshooting
 
-### 常见错误
-1. **ImportError**: 确保在正确的目录下运行，并且所有依赖已安装
-2. **Memory Error**: 减少试验次数或gamma值数量
-3. **Timeout**: 增加时间限制或减少试验复杂度
+### Common Errors
+1. **ImportError**: Make sure you are running from the correct directory and that all dependencies are installed.
+2. **Memory Error**: Reduce the number of trials or gamma values.
+3. **Timeout**: Increase the time limit or reduce trial complexity.
 
-### 性能优化
-1. 使用更少的试验次数进行初步测试
-2. 在找到大致最优值后，缩小搜索范围
-3. 使用并行处理 (jobs参数) 加速计算
+### Performance Optimization
+1. Use fewer trials for preliminary testing.
+2. Narrow the search range after finding an approximate best value.
+3. Use parallel processing with the `jobs` parameter to speed up computation.

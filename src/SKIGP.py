@@ -1,3 +1,5 @@
+"""Use SKIGP to predict and visualize action values."""
+
 import numpy as np
 import pandas as pd
 import ast
@@ -5,14 +7,14 @@ import torch
 import gpytorch
 import matplotlib.pyplot as plt
 
-# # 读数据并指定列名
+# Read data and assign column names.
 df = pd.read_csv('/root/continuous-MCTS-aggregate-methods/gp_multi.csv', header=None, names=['state', 'action', 'value'])
 
 target_state_str = "State({'x': 0.011974143981933593, 'y': 1.4103215312957762, 'vel_x': 1.212839412689209, 'vel_y': -0.026666676998138426, 'angle': -0.013868276961147785, 'vel_angular': -0.2747261762619019, 'left_contact': 0.0, 'right_contact': 0.0, 'game_over': False, 'awake': True})"
 matched = df[df['state'] == target_state_str]
 
 
-# 转换为数组
+# Convert to arrays.
 X_train = np.array([np.array(ast.literal_eval(a), dtype=np.float64) for a in matched['action']])
 y_train = matched['value'].astype(np.float64).values
 
@@ -21,7 +23,7 @@ y_train = matched['value'].astype(np.float64).values
 # Convert to torch tensors
 train_x = torch.tensor(X_train, dtype=torch.float32)
 train_y = torch.tensor(y_train, dtype=torch.float32)
-# 模型训练
+# Model training.
         # Define KISSGP model
 class KISSGPModel(gpytorch.models.ExactGP):
     def __init__(self, train_x, train_y, likelihood):
@@ -47,7 +49,7 @@ class KISSGPModel(gpytorch.models.ExactGP):
             gpytorch.kernels.RBFKernel(lengthscale=2.71)
         )
         kernel.outputscale = 0.233**2
-        # WhiteKernel 部分
+        # WhiteKernel part.
     
     def forward(self, x):
         mean_x = self.mean_module(x)
@@ -115,7 +117,7 @@ max_idx = pred_mean_np.argmax()
 i_max = max_idx // n
 j_max = max_idx % n
 
-# 对应坐标
+# Corresponding coordinates.
 x_max = -1.0 + 2.0 * (i_max / (n-1))
 y_max = -1.0 + 2.0 * (j_max / (n-1))
 
@@ -132,4 +134,4 @@ plt.ylabel("y")
 plt.show()
 save_path = "kissgp_prediction_heatmap.png"
 plt.savefig(save_path, dpi=200)
-print("✅ 图像已保存到: ", save_path)
+print("Image saved to:", save_path)

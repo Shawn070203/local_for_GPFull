@@ -1,3 +1,5 @@
+"""Test script for evaluating rollout enhanced Progressive Widening MCTS on the Random Telepoter environment."""
+
 # rapport_models contains code for the models we construct and solve
 # from rapport_models.markov.condition import (
 #     Proposition,
@@ -10,7 +12,7 @@
 # from rapport_models.markov.reward import StateActionReward, Reward
 # from rapport_models.markov.state import State
 # from rapport_models.markov.mdp import MDP
-from para_conti_algorithms.src.leaf_parallelization_algorithm_rolloutEnhanced import RPPWUCT
+from para_conti_algorithms.src.leaf_parallel.leaf_parallelization_algorithm_rolloutEnhanced import RPPWUCT
 
 from rapport_domains.noisy_teleporter import create_mdp 
 
@@ -45,18 +47,18 @@ print(f"number of trials: {num_trials}, tree depth is: {tree_depth}, success rat
 
 
 def get_position(state):
-    return (state.get_value('x'), state.get_value('y'))  # 假设状态有 x, y 属性
+    return (state.get_value('x'), state.get_value('y'))  # Assume the state has x and y attributes.
 
 def visualize_trials(trial_paths, goal_x, goal_y, goal_size, get_position):
     """
-    可视化多个 trial 的轨迹
-    :param trial_paths: 一个大列表，每个元素是一个 trial path (状态列表)
-    :param goal_state: 目标状态
-    :param get_position: 一个函数，接受状态并返回 (x, y) 坐标
+    Visualize the trajectories for multiple trials.
+    :param trial_paths: A large list where each element is one trial path, as a list of states.
+    :param goal_state: The goal state.
+    :param get_position: A function that accepts a state and returns (x, y) coordinates.
     """
     plt.figure(figsize=(8, 8))
 
-    # 颜色映射，每个 trial 一个颜色
+    # Color mapping, one color per trial.
     cmap = plt.get_cmap("coolwarm", len(trial_paths))
 
     for i, trial in enumerate(trial_paths):
@@ -66,14 +68,14 @@ def visualize_trials(trial_paths, goal_x, goal_y, goal_size, get_position):
         plt.plot(x, y, marker="o", linestyle="-", color=cmap(i), alpha=0.6, label=f"Trial {i+1}")
         # print(f"x: {x}, y:{y}")
 
-    # 标注起点（每个 trial 可能不同）
+    # Mark the starting point, which may differ for each trial.
     start_x, start_y = (0,0)
     plt.scatter(start_x, start_y, color="green", s=100, label="Start")
 
-    # 标注目标点
+    # Mark the goal point.
     goal_size *= 2
     goal_rect = patches.Rectangle(
-        (goal_x - goal_size / 2, goal_y - goal_size / 2),  # 计算左下角坐标
+        (goal_x - goal_size / 2, goal_y - goal_size / 2),  # Compute the lower-left corner coordinates.
         goal_size, goal_size, 
         linewidth=2, edgecolor="red", facecolor="red", alpha=0.3, label="Goal Area"
     )

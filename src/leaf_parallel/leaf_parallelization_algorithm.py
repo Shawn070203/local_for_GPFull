@@ -1,3 +1,5 @@
+"""Define leaf parallel MCTS class"""
+
 from rapport_algorithms.markov.uct import UCTPW
 import logging
 import multiprocessing

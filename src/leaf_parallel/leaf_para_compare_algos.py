@@ -9,7 +9,7 @@ import os
 from datetime import datetime
 
 timestamp = datetime.now().strftime("%Y%m%d_%H%M")
-output_dir = "/root/rapport-master/para_conti_algorithms/results/compare_results"  # 替换为你的目标文件夹路径
+output_dir = "/root/rapport-master/para_conti_algorithms/results/compare_results"  # Replace with your target folder path.
 os.makedirs(output_dir, exist_ok=True) 
 output_file = "cumulative_results.csv"
 rng = np.random.default_rng(seed=42)  
@@ -106,7 +106,7 @@ for seed in seed_list:
 
 # df = pd.DataFrame(results)
 
-# # 追加方式保存 CSV，不覆盖已有数据
+# # Append the CSV without overwriting existing data.
 # df.to_csv(output_file, mode='a', index=False, header=not pd.io.common.file_exists(output_file))
 
 # print(f"Results saved to {output_file}")

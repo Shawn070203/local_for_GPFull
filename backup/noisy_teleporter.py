@@ -77,6 +77,7 @@ class NoisyTeleporter:
         loc_y = location[1]
         delta_x = delta[0]
         delta_y = delta[1]
+        # apply corridor current. narrow 0.5     wide 2
         if -0.5 < loc_x+delta_x and loc_x+delta_x < 0.5:
             return np.array([loc_x + delta_x, loc_y + delta_y + abs(loc_x + delta_x) / 2])
         else:

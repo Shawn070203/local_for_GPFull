@@ -1,5 +1,11 @@
 # Gaussian Process Aggregation for Root-Parallel Monte Carlo Tree Search with Continuous Actions
 
+> **Course project**
+>
+> The code for this course is in [`gpr2p-study/`](./gpr2p-study/). Start with the [study README](./gpr2p-study/README.md) for a guide to the experiments in the report and instructions for running the tests.
+
+## Original GPR2P project
+
 This project contains the code used for the experiments in my paper. It is mainly used to run parallel MCTS-related algorithms on continuous-action and continuous-state environments in RAPPORT. The corresponding environment background and algorithm design are described in the paper: https://arxiv.org/abs/2512.09727
 
 ## Directory Overview
